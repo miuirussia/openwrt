@@ -1,8 +1,8 @@
-Subject: [PATCH] kernel: backport GL-MT3600BE fixes to OpenWrt 25.12.6
+Subject: [PATCH] kernel: backport GL-MT3600BE fixes to OpenWrt 25.12.7
 
 Source: https://github.com/plcharriere/gl-mt3600be-openwrt/tree/92b668321f968b3bfe3b6a1de23317fe0f3f52ad
 
-Adapted for Linux 6.12.112 and the package revisions in openwrt.lock.json.
+Adapted for Linux 6.12.122 and the package revisions in openwrt.lock.json.
 Original patch inventory and authors: patches/plcharriere.json and patches/README.md.
 
 Original authors/sign-offs:
@@ -37,7 +37,7 @@ Original authors/sign-offs:
   Signed-off-by: evan.zhang <evan.zhang@mediatek.com>
 
 diff --git a/drivers/net/ethernet/mediatek/mtk_eth_path.c b/drivers/net/ethernet/mediatek/mtk_eth_path.c
-index d18602c3a..07b13128d 100644
+index d18602c..07b1312 100644
 --- a/drivers/net/ethernet/mediatek/mtk_eth_path.c
 +++ b/drivers/net/ethernet/mediatek/mtk_eth_path.c
 @@ -199,24 +199,21 @@ static int set_mux_gmac1_gmac2_to_sgmii_rgmii(struct mtk_eth *eth, u64 path)
@@ -123,7 +123,7 @@ index d18602c3a..07b13128d 100644
  		mtk_eth_path_name(path), __func__, updated);
  
 diff --git a/drivers/net/ethernet/mediatek/mtk_eth_soc.c b/drivers/net/ethernet/mediatek/mtk_eth_soc.c
-index f11bb53bc..a0b1aa47c 100644
+index 7936ecc..e3133c4 100644
 --- a/drivers/net/ethernet/mediatek/mtk_eth_soc.c
 +++ b/drivers/net/ethernet/mediatek/mtk_eth_soc.c
 @@ -60,13 +60,18 @@ static const struct mtk_reg_map mtk_reg_map = {
@@ -1107,7 +1107,7 @@ index f11bb53bc..a0b1aa47c 100644
  
  	cancel_work_sync(&eth->rx_dim.work);
  	cancel_work_sync(&eth->tx_dim.work);
-@@ -4137,6 +4627,13 @@ static void mtk_dim_tx(struct work_struct *work)
+@@ -4106,6 +4596,13 @@ static void mtk_dim_rx(struct work_struct *work)
  	if (MTK_HAS_CAPS(eth->soc->caps, MTK_QDMA))
  		mtk_w32(eth, val, reg_map->qdma.delay_irq);
  
@@ -1451,13 +1451,14 @@ index f11bb53bc..a0b1aa47c 100644
  static int mtk_cleanup(struct mtk_eth *eth)
  {
 -	mtk_sgmii_destroy(eth);
-+	cancel_delayed_work_sync(&eth->reset.monitor_work);
+-	mtk_unreg_dev(eth);
+-	mtk_free_dev(eth);
+-	cancel_work_sync(&eth->pending_work);
+ 	cancel_delayed_work_sync(&eth->reset.monitor_work);
 +	cancel_work_sync(&eth->pending_work);
 +
- 	mtk_unreg_dev(eth);
--	mtk_free_dev(eth);
- 	cancel_work_sync(&eth->pending_work);
--	cancel_delayed_work_sync(&eth->reset.monitor_work);
++	mtk_unreg_dev(eth);
++	cancel_work_sync(&eth->pending_work);
 +	mtk_free_dev(eth);
 +	mtk_sgmii_destroy(eth);
  
@@ -1689,8 +1690,8 @@ index f11bb53bc..a0b1aa47c 100644
 +			goto err_deinit_ppe;
  	}
  
- 	for (i = 0; i < MTK_MAX_DEVS; i++) {
-@@ -5746,9 +6487,13 @@ static int mtk_probe(struct platform_device *pdev)
+ 	/* we run 2 devices on the same DMA ring so we need a dummy device
+@@ -5736,7 +6477,9 @@ static int mtk_probe(struct platform_device *pdev)
  	eth->dummy_dev->threaded = 1;
  	strcpy(eth->dummy_dev->name, "mtk_eth");
  	netif_napi_add(eth->dummy_dev, &eth->tx_napi, mtk_napi_tx);
@@ -1699,19 +1700,35 @@ index f11bb53bc..a0b1aa47c 100644
 +		netif_napi_add(eth->dummy_dev, &eth->rx_napi[i].napi,
 +			       mtk_napi_rx);
  
+ 	for (i = 0; i < MTK_MAX_DEVS; i++) {
+ 		if (!eth->netdev[i])
+@@ -5753,6 +6496,8 @@ static int mtk_probe(struct platform_device *pdev)
+ 	}
+ 
  	platform_set_drvdata(pdev, eth);
 +	if (mtk_has_misc_irq(eth))
 +		mtk_misc_irq_enable(eth);
  	schedule_delayed_work(&eth->reset.monitor_work,
  			      MTK_DMA_MONITOR_TIMEOUT);
  
-@@ -5756,12 +6501,13 @@ static int mtk_probe(struct platform_device *pdev)
+@@ -5760,6 +6505,8 @@ static int mtk_probe(struct platform_device *pdev)
  
  err_unreg_netdev:
  	mtk_unreg_dev(eth);
 +	if (eth->soc->offload_version)
 +		rhashtable_destroy(&eth->flow_table);
  err_deinit_ppe:
+ 	/* A netdev opened while probe was still registering can have queued
+ 	 * the frame-engine reset worker, which takes rtnl and drives the
+@@ -5767,15 +6514,13 @@ static int mtk_probe(struct platform_device *pdev)
+ 	 */
+ 	cancel_work_sync(&eth->pending_work);
+ 	if (eth->dummy_dev) {
+-		netif_napi_del(&eth->tx_napi);
+-		netif_napi_del(&eth->rx_napi);
++		mtk_napi_del(eth);
+ 		free_netdev(eth->dummy_dev);
+ 	}
  	mtk_ppe_deinit(eth);
  	mtk_mdio_cleanup(eth);
  err_free_dev:
@@ -1720,13 +1737,13 @@ index f11bb53bc..a0b1aa47c 100644
  	mtk_hw_deinit(eth);
  err_wed_exit:
  	mtk_wed_exit();
-@@ -5774,31 +6520,22 @@ static int mtk_probe(struct platform_device *pdev)
+@@ -5788,31 +6533,22 @@ static int mtk_probe(struct platform_device *pdev)
  static void mtk_remove(struct platform_device *pdev)
  {
  	struct mtk_eth *eth = platform_get_drvdata(pdev);
 -	struct mtk_mac *mac;
 -	int i;
--
+ 
 -	/* stop all devices to make sure that dma is properly shut down */
 -	for (i = 0; i < MTK_MAX_DEVS; i++) {
 -		if (!eth->netdev[i])
@@ -1736,7 +1753,7 @@ index f11bb53bc..a0b1aa47c 100644
 -		phylink_disconnect_phy(mac->phylink);
 -		if (mac->sgmii_pcs)
 -			mtk_pcs_lynxi_put(mac->sgmii_pcs);
- 
+-
 -		if (mac->usxgmii_pcs)
 -			mtk_usxgmii_pcs_put(mac->usxgmii_pcs);
 +	if (mtk_has_misc_irq(eth)) {
@@ -1744,25 +1761,26 @@ index f11bb53bc..a0b1aa47c 100644
 +		mtk_misc_irq_disable(eth);
  	}
  
-+	mtk_cleanup(eth);
- 	mtk_wed_exit();
+-	mtk_wed_exit();
+-	mtk_hw_deinit(eth);
+-
+-	netif_napi_del(&eth->tx_napi);
+-	netif_napi_del(&eth->rx_napi);
+ 	mtk_cleanup(eth);
+-	free_netdev(eth->dummy_dev);
++	mtk_wed_exit();
 +	if (eth->soc->offload_version) {
 +		rhashtable_destroy(&eth->flow_table);
 +		mtk_ppe_deinit(eth);
 +	}
-+	mtk_mdio_cleanup(eth);
- 	mtk_hw_deinit(eth);
--
--	netif_napi_del(&eth->tx_napi);
--	netif_napi_del(&eth->rx_napi);
--	mtk_cleanup(eth);
+ 	mtk_mdio_cleanup(eth);
++	mtk_hw_deinit(eth);
 +	mtk_napi_del(eth);
- 	free_netdev(eth->dummy_dev);
--	mtk_mdio_cleanup(eth);
++	free_netdev(eth->dummy_dev);
  }
  
  #define DESC_SIZE(struct_name)				\
-@@ -6004,6 +6741,7 @@ static const struct mtk_soc_data mt7986_data = {
+@@ -6018,6 +6754,7 @@ static const struct mtk_soc_data mt7986_data = {
  static const struct mtk_soc_data mt7987_data = {
  	.reg_map = &mt7988_reg_map,
  	.ana_rgc3 = 0x128,
@@ -1770,7 +1788,7 @@ index f11bb53bc..a0b1aa47c 100644
  	.caps = MT7987_CAPS,
  	.hw_features = MTK_HW_FEATURES,
  	.required_clks = MT7987_CLKS_BITMAP,
-@@ -6014,6 +6752,7 @@ static const struct mtk_soc_data mt7987_data = {
+@@ -6028,6 +6765,7 @@ static const struct mtk_soc_data mt7987_data = {
  	.hash_offset = 4,
  	.has_accounting = true,
  	.foe_entry_size = MTK_FOE_ENTRY_V3_SIZE,
@@ -1779,7 +1797,7 @@ index f11bb53bc..a0b1aa47c 100644
  		DESC_SIZE(struct mtk_tx_dma_v2),
  		.dma_max_len = MTK_TX_DMA_BUF_LEN_V2,
 diff --git a/drivers/net/ethernet/mediatek/mtk_eth_soc.h b/drivers/net/ethernet/mediatek/mtk_eth_soc.h
-index 15b5dd6f5..e2f1f4b93 100644
+index 15b5dd6..e2f1f4b 100644
 --- a/drivers/net/ethernet/mediatek/mtk_eth_soc.h
 +++ b/drivers/net/ethernet/mediatek/mtk_eth_soc.h
 @@ -79,6 +79,8 @@
@@ -2083,7 +2101,7 @@ index 15b5dd6f5..e2f1f4b93 100644
  void mtk_eth_set_dma_device(struct mtk_eth *eth, struct device *dma_dev);
  
 diff --git a/drivers/net/ethernet/mediatek/mtk_ppe.c b/drivers/net/ethernet/mediatek/mtk_ppe.c
-index 0a218163a..92b2cf342 100644
+index 64175b2..33027ec 100644
 --- a/drivers/net/ethernet/mediatek/mtk_ppe.c
 +++ b/drivers/net/ethernet/mediatek/mtk_ppe.c
 @@ -78,6 +78,21 @@ static int mtk_ppe_wait_busy(struct mtk_ppe *ppe)
@@ -2439,10 +2457,11 @@ index 0a218163a..92b2cf342 100644
  	hlist_for_each_entry_safe(entry, n, head, list) {
 -		if (found ||
 -		    !mtk_flow_entry_match(ppe->eth, entry, &foe, entry_len)) {
+-			if (entry->hash == hash)
+-				__mtk_foe_entry_clear(ppe, entry, false);
 +		if (!bound &&
 +		    mtk_flow_entry_match(ppe->eth, entry, &foe, entry_len)) {
- 			if (entry->hash != 0xffff)
--				__mtk_foe_entry_clear(ppe, entry, false);
++			if (entry->hash != 0xffff)
 +				mtk_flow_entry_detach(ppe, entry);
 +			bound = entry;
  			continue;
@@ -2552,7 +2571,7 @@ index 0a218163a..92b2cf342 100644
  }
  
 diff --git a/drivers/net/ethernet/mediatek/mtk_ppe.h b/drivers/net/ethernet/mediatek/mtk_ppe.h
-index 16a1528ae..ccfc784b4 100644
+index 16a1528..ccfc784 100644
 --- a/drivers/net/ethernet/mediatek/mtk_ppe.h
 +++ b/drivers/net/ethernet/mediatek/mtk_ppe.h
 @@ -8,6 +8,8 @@
@@ -2612,7 +2631,7 @@ index 16a1528ae..ccfc784b4 100644
  			     int *idle);
  
 diff --git a/drivers/net/ethernet/mediatek/mtk_ppe_debugfs.c b/drivers/net/ethernet/mediatek/mtk_ppe_debugfs.c
-index 9259d0925..4c20ced5d 100644
+index 9259d09..4c20ced 100644
 --- a/drivers/net/ethernet/mediatek/mtk_ppe_debugfs.c
 +++ b/drivers/net/ethernet/mediatek/mtk_ppe_debugfs.c
 @@ -73,6 +73,38 @@ mtk_print_addr_info(struct seq_file *m, struct mtk_flow_addr_info *ai)
@@ -2701,7 +2720,7 @@ index 9259d0925..4c20ced5d 100644
 +	ppe->debugfs_dir = NULL;
 +}
 diff --git a/drivers/net/ethernet/mediatek/mtk_ppe_offload.c b/drivers/net/ethernet/mediatek/mtk_ppe_offload.c
-index 3c18865bb..58f250d22 100644
+index 3c18865..58f250d 100644
 --- a/drivers/net/ethernet/mediatek/mtk_ppe_offload.c
 +++ b/drivers/net/ethernet/mediatek/mtk_ppe_offload.c
 @@ -46,6 +46,9 @@ struct mtk_flow_data {
@@ -2908,7 +2927,7 @@ index 3c18865bb..58f250d22 100644
  	return rhashtable_init(&eth->flow_table, &mtk_flow_ht_params);
  }
 diff --git a/drivers/net/ethernet/mediatek/mtk_ppe_regs.h b/drivers/net/ethernet/mediatek/mtk_ppe_regs.h
-index 3ce088eef..3eb3119df 100644
+index 3ce088e..3eb3119 100644
 --- a/drivers/net/ethernet/mediatek/mtk_ppe_regs.h
 +++ b/drivers/net/ethernet/mediatek/mtk_ppe_regs.h
 @@ -21,6 +21,7 @@
@@ -2960,7 +2979,7 @@ index 3ce088eef..3eb3119df 100644
 +
  #endif
 diff --git a/drivers/net/ethernet/mediatek/mtk_wed.c b/drivers/net/ethernet/mediatek/mtk_wed.c
-index 3c22aaefa..e242445c8 100644
+index ecdf8d2..baad1a3 100644
 --- a/drivers/net/ethernet/mediatek/mtk_wed.c
 +++ b/drivers/net/ethernet/mediatek/mtk_wed.c
 @@ -46,7 +46,8 @@
@@ -3110,22 +3129,6 @@ index 3c22aaefa..e242445c8 100644
 -	for (i = 0; i < MTK_WED_AMSDU_NPAGES; i++)
 -		wed_w32(dev, MTK_WED_AMSDU_HIFTXD_BASE_L(i),
 -			wed_amsdu[i].txd_phy);
--
--	/* init all sta parameter */
--	wed_w32(dev, MTK_WED_AMSDU_STA_INFO_INIT, MTK_WED_AMSDU_STA_RMVL |
--		MTK_WED_AMSDU_STA_WTBL_HDRT_MODE |
--		FIELD_PREP(MTK_WED_AMSDU_STA_MAX_AMSDU_LEN,
--			   dev->wlan.amsdu_max_len >> 8) |
--		FIELD_PREP(MTK_WED_AMSDU_STA_MAX_AMSDU_NUM,
--			   dev->wlan.amsdu_max_subframes));
--
--	wed_w32(dev, MTK_WED_AMSDU_STA_INFO, MTK_WED_AMSDU_STA_INFO_DO_INIT);
--
--	ret = mtk_wed_poll_busy(dev, MTK_WED_AMSDU_STA_INFO,
--				MTK_WED_AMSDU_STA_INFO_DO_INIT);
--	if (ret) {
--		dev_err(dev->hw->dev, "amsdu initialization failed\n");
--		return ret;
 +	for (i = 0; i < MTK_WED_AMSDU_NPAGES; i++) {
 +		if (mtk_wed_is_v3_1(dev->hw))
 +			wed_w32(dev, MTK_WED_HIFTXD_BASE_L(i),
@@ -3134,7 +3137,14 @@ index 3c22aaefa..e242445c8 100644
 +			wed_w32(dev, MTK_WED_AMSDU_HIFTXD_BASE_L(i),
 +				wed_amsdu[i].txd_phy);
 +	}
-+
+ 
+-	/* init all sta parameter */
+-	wed_w32(dev, MTK_WED_AMSDU_STA_INFO_INIT, MTK_WED_AMSDU_STA_RMVL |
+-		MTK_WED_AMSDU_STA_WTBL_HDRT_MODE |
+-		FIELD_PREP(MTK_WED_AMSDU_STA_MAX_AMSDU_LEN,
+-			   dev->wlan.amsdu_max_len >> 8) |
+-		FIELD_PREP(MTK_WED_AMSDU_STA_MAX_AMSDU_NUM,
+-			   dev->wlan.amsdu_max_subframes));
 +	if (mtk_wed_is_v3(dev->hw)) {
 +		/* init all sta parameter */
 +		wed_w32(dev, MTK_WED_AMSDU_STA_INFO_INIT,
@@ -3144,10 +3154,16 @@ index 3c22aaefa..e242445c8 100644
 +				   dev->wlan.amsdu_max_len >> 8) |
 +			FIELD_PREP(MTK_WED_AMSDU_STA_MAX_AMSDU_NUM,
 +				   dev->wlan.amsdu_max_subframes));
-+
+ 
+-	wed_w32(dev, MTK_WED_AMSDU_STA_INFO, MTK_WED_AMSDU_STA_INFO_DO_INIT);
 +		wed_w32(dev, MTK_WED_AMSDU_STA_INFO,
 +			MTK_WED_AMSDU_STA_INFO_DO_INIT);
-+
+ 
+-	ret = mtk_wed_poll_busy(dev, MTK_WED_AMSDU_STA_INFO,
+-				MTK_WED_AMSDU_STA_INFO_DO_INIT);
+-	if (ret) {
+-		dev_err(dev->hw->dev, "amsdu initialization failed\n");
+-		return ret;
 +		ret = mtk_wed_poll_busy(dev, MTK_WED_AMSDU_STA_INFO,
 +					MTK_WED_AMSDU_STA_INFO_DO_INIT);
 +		if (ret) {
@@ -3160,15 +3176,14 @@ index 3c22aaefa..e242445c8 100644
  	/* init partial amsdu offload txd src */
  	wed_set(dev, MTK_WED_AMSDU_HIFTXD_CFG,
 -		FIELD_PREP(MTK_WED_AMSDU_HIFTXD_SRC, dev->hw->index));
--
++		FIELD_PREP(MTK_WED_AMSDU_HIFTXD_SRC, !!dev->hw->index));
+ 
 -	/* init qmem */
 -	wed_set(dev, MTK_WED_AMSDU_PSE, MTK_WED_AMSDU_PSE_RESET);
 -	ret = mtk_wed_poll_busy(dev, MTK_WED_MON_AMSDU_QMEM_STS1, BIT(29));
 -	if (ret) {
 -		pr_info("%s: amsdu qmem initialization failed\n", __func__);
 -		return ret;
-+		FIELD_PREP(MTK_WED_AMSDU_HIFTXD_SRC, !!dev->hw->index));
-+
 +	if (mtk_wed_is_v3(dev->hw)) {
 +		/* init qmem */
 +		wed_set(dev, MTK_WED_AMSDU_PSE, MTK_WED_AMSDU_PSE_RESET);
@@ -3299,7 +3314,7 @@ index 3c22aaefa..e242445c8 100644
  	wed_set(dev, MTK_WED_CTRL, MTK_WED_CTRL_WED_RX_BM_EN);
  
  	mtk_wed_hwrro_init(dev);
-@@ -970,19 +1075,22 @@ mtk_wed_set_ext_int(struct mtk_wed_device *dev, bool en)
+@@ -978,19 +1083,22 @@ mtk_wed_set_ext_int(struct mtk_wed_device *dev, bool en)
  	u32 mask = MTK_WED_EXT_INT_STATUS_ERROR_MASK;
  
  	switch (dev->hw->version) {
@@ -3325,7 +3340,7 @@ index 3c22aaefa..e242445c8 100644
  	default:
  		break;
  	}
-@@ -1019,7 +1127,6 @@ mtk_wed_check_wfdma_rx_fill(struct mtk_wed_device *dev,
+@@ -1027,7 +1135,6 @@ mtk_wed_check_wfdma_rx_fill(struct mtk_wed_device *dev,
  
  	for (i = 0; i < 3; i++) {
  		u32 cur_idx = readl(ring->wpdma + MTK_WED_RING_OFS_CPU_IDX);
@@ -3333,7 +3348,7 @@ index 3c22aaefa..e242445c8 100644
  		if (cur_idx == MTK_WED_RX_RING_SIZE - 1)
  			break;
  
-@@ -1057,12 +1164,13 @@ mtk_wed_dma_disable(struct mtk_wed_device *dev)
+@@ -1065,12 +1172,13 @@ mtk_wed_dma_disable(struct mtk_wed_device *dev)
  		wdma_clr(dev, MTK_WDMA_GLO_CFG,
  			 MTK_WDMA_GLO_CFG_RX_INFO3_PRERES);
  	} else {
@@ -3353,7 +3368,7 @@ index 3c22aaefa..e242445c8 100644
  		wed_clr(dev, MTK_WED_WDMA_GLO_CFG,
  			MTK_WED_WDMA_GLO_CFG_TX_DDONE_CHK);
  
-@@ -1138,11 +1246,9 @@ __mtk_wed_detach(struct mtk_wed_device *dev)
+@@ -1146,11 +1254,9 @@ __mtk_wed_detach(struct mtk_wed_device *dev)
  	mtk_wed_free_tx_rings(dev);
  
  	if (mtk_wed_get_rx_capa(dev)) {
@@ -3367,7 +3382,7 @@ index 3c22aaefa..e242445c8 100644
  	}
  
  	if (dev->wlan.bus_type == MTK_WED_BUS_PCIE) {
-@@ -1196,12 +1302,16 @@ mtk_wed_bus_init(struct mtk_wed_device *dev)
+@@ -1204,12 +1310,16 @@ mtk_wed_bus_init(struct mtk_wed_device *dev)
  			wed_w32(dev, MTK_WED_PCIE_CFG_BASE,
  				dev->hw->pcie_base | 0xc04);
  			wed_w32(dev, MTK_WED_PCIE_INT_TRIGGER, BIT(8));
@@ -3384,7 +3399,7 @@ index 3c22aaefa..e242445c8 100644
  		}
  
  		wed_w32(dev, MTK_WED_PCIE_INT_CTRL,
-@@ -1225,6 +1335,58 @@ mtk_wed_bus_init(struct mtk_wed_device *dev)
+@@ -1233,6 +1343,58 @@ mtk_wed_bus_init(struct mtk_wed_device *dev)
  	}
  }
  
@@ -3443,7 +3458,7 @@ index 3c22aaefa..e242445c8 100644
  static void
  mtk_wed_set_wpdma(struct mtk_wed_device *dev)
  {
-@@ -1239,16 +1401,23 @@ mtk_wed_set_wpdma(struct mtk_wed_device *dev)
+@@ -1247,16 +1409,23 @@ mtk_wed_set_wpdma(struct mtk_wed_device *dev)
  
  	wed_w32(dev, MTK_WED_WPDMA_CFG_BASE, dev->wlan.wpdma_int);
  	wed_w32(dev, MTK_WED_WPDMA_CFG_INT_MASK, dev->wlan.wpdma_mask);
@@ -3471,7 +3486,7 @@ index 3c22aaefa..e242445c8 100644
  		wed_w32(dev, dev->hw->soc->regmap.wpdma_rx_ring[1],
  			dev->wlan.wpdma_rx[1]);
  
-@@ -1278,7 +1447,8 @@ mtk_wed_hw_init_early(struct mtk_wed_device *dev)
+@@ -1286,7 +1455,8 @@ mtk_wed_hw_init_early(struct mtk_wed_device *dev)
  		set |= MTK_WED_WDMA_GLO_CFG_DYNAMIC_SKIP_DMAD_PREP |
  		       MTK_WED_WDMA_GLO_CFG_IDLE_DMAD_SUPPLY;
  	}
@@ -3481,7 +3496,7 @@ index 3c22aaefa..e242445c8 100644
  
  	if (mtk_wed_is_v1(dev->hw)) {
  		u32 offset = dev->hw->index ? 0x04000400 : 0;
-@@ -1307,6 +1477,13 @@ mtk_wed_hw_init_early(struct mtk_wed_device *dev)
+@@ -1315,6 +1485,13 @@ mtk_wed_hw_init_early(struct mtk_wed_device *dev)
  			FIELD_PREP(MTK_WED_WDMA_OFST1_RX_CTRL,
  				   MTK_WDMA_RING_RX(0)));
  	}
@@ -3495,7 +3510,7 @@ index 3c22aaefa..e242445c8 100644
  }
  
  static int
-@@ -1501,6 +1678,16 @@ mtk_wed_hw_init(struct mtk_wed_device *dev)
+@@ -1509,6 +1686,16 @@ mtk_wed_hw_init(struct mtk_wed_device *dev)
  				   dev->tx_buf_ring.size / 128) |
  			FIELD_PREP(MTK_WED_TX_TKID_CTRL_RSV_GRP_NUM,
  				   dev->tx_buf_ring.size / 128));
@@ -3512,7 +3527,7 @@ index 3c22aaefa..e242445c8 100644
  	}
  
  	wed_w32(dev, dev->hw->soc->regmap.tx_bm_tkid,
-@@ -1510,7 +1697,7 @@ mtk_wed_hw_init(struct mtk_wed_device *dev)
+@@ -1518,7 +1705,7 @@ mtk_wed_hw_init(struct mtk_wed_device *dev)
  
  	mtk_wed_reset(dev, MTK_WED_RESET_TX_BM);
  
@@ -3521,7 +3536,7 @@ index 3c22aaefa..e242445c8 100644
  		/* switch to new bm architecture */
  		wed_clr(dev, MTK_WED_TX_BM_CTRL,
  			MTK_WED_TX_BM_CTRL_LEGACY_EN);
-@@ -1526,7 +1713,14 @@ mtk_wed_hw_init(struct mtk_wed_device *dev)
+@@ -1534,7 +1721,14 @@ mtk_wed_hw_init(struct mtk_wed_device *dev)
  			MTK_WED_TX_TKID_CTRL_FREE_FORMAT);
  
  		wed_w32(dev, MTK_WED_TX_BM_INIT_PTR,
@@ -3537,7 +3552,7 @@ index 3c22aaefa..e242445c8 100644
  			MTK_WED_TX_BM_INIT_SW_TAIL_IDX);
  	}
  
-@@ -1536,33 +1730,40 @@ mtk_wed_hw_init(struct mtk_wed_device *dev)
+@@ -1544,33 +1738,40 @@ mtk_wed_hw_init(struct mtk_wed_device *dev)
  			MTK_WED_CTRL_WED_TX_FREE_AGENT_EN);
  	} else if (mtk_wed_get_rx_capa(dev)) {
  		/* rx hw init */
@@ -3545,36 +3560,33 @@ index 3c22aaefa..e242445c8 100644
 -			MTK_WED_WPDMA_RX_D_RST_CRX_IDX |
 -			MTK_WED_WPDMA_RX_D_RST_DRV_IDX);
 -		wed_w32(dev, MTK_WED_WPDMA_RX_D_RST_IDX, 0);
--
++		if (!mtk_wed_is_v3_1(dev->hw)) {
++			wed_w32(dev, MTK_WED_WPDMA_RX_D_RST_IDX,
++				MTK_WED_WPDMA_RX_D_RST_CRX_IDX |
++				MTK_WED_WPDMA_RX_D_RST_DRV_IDX);
+ 
 -		/* reset prefetch index of ring */
 -		wed_set(dev, MTK_WED_WPDMA_RX_D_PREF_RX0_SIDX,
 -			MTK_WED_WPDMA_RX_D_PREF_SIDX_IDX_CLR);
 -		wed_clr(dev, MTK_WED_WPDMA_RX_D_PREF_RX0_SIDX,
 -			MTK_WED_WPDMA_RX_D_PREF_SIDX_IDX_CLR);
--
++			wed_w32(dev, MTK_WED_WPDMA_RX_D_RST_IDX, 0);
+ 
 -		wed_set(dev, MTK_WED_WPDMA_RX_D_PREF_RX1_SIDX,
 -			MTK_WED_WPDMA_RX_D_PREF_SIDX_IDX_CLR);
 -		wed_clr(dev, MTK_WED_WPDMA_RX_D_PREF_RX1_SIDX,
 -			MTK_WED_WPDMA_RX_D_PREF_SIDX_IDX_CLR);
--
--		/* reset prefetch FIFO of ring */
--		wed_set(dev, MTK_WED_WPDMA_RX_D_PREF_FIFO_CFG,
--			MTK_WED_WPDMA_RX_D_PREF_FIFO_CFG_R0_CLR |
--			MTK_WED_WPDMA_RX_D_PREF_FIFO_CFG_R1_CLR);
--		wed_w32(dev, MTK_WED_WPDMA_RX_D_PREF_FIFO_CFG, 0);
-+		if (!mtk_wed_is_v3_1(dev->hw)) {
-+			wed_w32(dev, MTK_WED_WPDMA_RX_D_RST_IDX,
-+				MTK_WED_WPDMA_RX_D_RST_CRX_IDX |
-+				MTK_WED_WPDMA_RX_D_RST_DRV_IDX);
-+
-+			wed_w32(dev, MTK_WED_WPDMA_RX_D_RST_IDX, 0);
-+
 +			/* reset prefetch index of ring */
 +			wed_set(dev, MTK_WED_WPDMA_RX_D_PREF_RX0_SIDX,
 +				MTK_WED_WPDMA_RX_D_PREF_SIDX_IDX_CLR);
 +			wed_clr(dev, MTK_WED_WPDMA_RX_D_PREF_RX0_SIDX,
 +				MTK_WED_WPDMA_RX_D_PREF_SIDX_IDX_CLR);
-+
+ 
+-		/* reset prefetch FIFO of ring */
+-		wed_set(dev, MTK_WED_WPDMA_RX_D_PREF_FIFO_CFG,
+-			MTK_WED_WPDMA_RX_D_PREF_FIFO_CFG_R0_CLR |
+-			MTK_WED_WPDMA_RX_D_PREF_FIFO_CFG_R1_CLR);
+-		wed_w32(dev, MTK_WED_WPDMA_RX_D_PREF_FIFO_CFG, 0);
 +			wed_set(dev, MTK_WED_WPDMA_RX_D_PREF_RX1_SIDX,
 +				MTK_WED_WPDMA_RX_D_PREF_SIDX_IDX_CLR);
 +			wed_clr(dev, MTK_WED_WPDMA_RX_D_PREF_RX1_SIDX,
@@ -3600,7 +3612,7 @@ index 3c22aaefa..e242445c8 100644
  	wed_clr(dev, MTK_WED_TX_BM_CTRL, MTK_WED_TX_BM_CTRL_PAUSE);
  	if (!mtk_wed_is_v1(dev->hw))
  		wed_clr(dev, MTK_WED_TX_TKID_CTRL, MTK_WED_TX_TKID_CTRL_PAUSE);
-@@ -1595,80 +1796,108 @@ mtk_wed_rx_reset(struct mtk_wed_device *dev)
+@@ -1603,80 +1804,108 @@ mtk_wed_rx_reset(struct mtk_wed_device *dev)
  	u8 val = MTK_WED_WO_STATE_SER_RESET;
  	int i, ret;
  
@@ -3664,9 +3676,6 @@ index 3c22aaefa..e242445c8 100644
 -				MTK_WED_WPDMA_RX_D_PREF_EN);
 -			mtk_wed_poll_busy(dev, MTK_WED_WPDMA_RX_D_PREF_CFG,
 -					  MTK_WED_WPDMA_RX_D_PREF_BUSY);
--			wed_w32(dev, MTK_WED_WPDMA_RX_D_RST_IDX,
--				MTK_WED_WPDMA_RX_D_RST_DRV_IDX_ALL);
--		}
 +	if (!mtk_wed_is_v3_1(dev->hw)) {
 +		wed_clr(dev, MTK_WED_WPDMA_RX_D_GLO_CFG, MTK_WED_WPDMA_RX_D_RX_DRV_EN);
 +		ret = mtk_wed_poll_busy(dev, MTK_WED_WPDMA_RX_D_GLO_CFG,
@@ -3687,32 +3696,36 @@ index 3c22aaefa..e242445c8 100644
 +				wed_w32(dev, MTK_WED_WPDMA_RX_D_RST_IDX,
 +					MTK_WED_WPDMA_RX_D_RST_DRV_IDX_ALL);
 +			}
- 
--		wed_w32(dev, MTK_WED_WPDMA_RX_D_RST_IDX,
--			MTK_WED_WPDMA_RX_D_RST_CRX_IDX |
--			MTK_WED_WPDMA_RX_D_RST_DRV_IDX);
-+			wed_w32(dev, MTK_WED_WPDMA_RX_D_RST_IDX,
++
+ 			wed_w32(dev, MTK_WED_WPDMA_RX_D_RST_IDX,
+-				MTK_WED_WPDMA_RX_D_RST_DRV_IDX_ALL);
 +				MTK_WED_WPDMA_RX_D_RST_CRX_IDX |
 +				MTK_WED_WPDMA_RX_D_RST_DRV_IDX);
- 
--		wed_set(dev, MTK_WED_WPDMA_RX_D_GLO_CFG,
--			MTK_WED_WPDMA_RX_D_RST_INIT_COMPLETE |
--			MTK_WED_WPDMA_RX_D_FSM_RETURN_IDLE);
--		wed_clr(dev, MTK_WED_WPDMA_RX_D_GLO_CFG,
--			MTK_WED_WPDMA_RX_D_RST_INIT_COMPLETE |
--			MTK_WED_WPDMA_RX_D_FSM_RETURN_IDLE);
++
 +			wed_set(dev, MTK_WED_WPDMA_RX_D_GLO_CFG,
 +				MTK_WED_WPDMA_RX_D_RST_INIT_COMPLETE |
 +				MTK_WED_WPDMA_RX_D_FSM_RETURN_IDLE);
 +			wed_clr(dev, MTK_WED_WPDMA_RX_D_GLO_CFG,
 +				MTK_WED_WPDMA_RX_D_RST_INIT_COMPLETE |
 +				MTK_WED_WPDMA_RX_D_FSM_RETURN_IDLE);
++
++			wed_w32(dev, MTK_WED_WPDMA_RX_D_RST_IDX, 0);
+ 		}
  
+-		wed_w32(dev, MTK_WED_WPDMA_RX_D_RST_IDX,
+-			MTK_WED_WPDMA_RX_D_RST_CRX_IDX |
+-			MTK_WED_WPDMA_RX_D_RST_DRV_IDX);
+-
+-		wed_set(dev, MTK_WED_WPDMA_RX_D_GLO_CFG,
+-			MTK_WED_WPDMA_RX_D_RST_INIT_COMPLETE |
+-			MTK_WED_WPDMA_RX_D_FSM_RETURN_IDLE);
+-		wed_clr(dev, MTK_WED_WPDMA_RX_D_GLO_CFG,
+-			MTK_WED_WPDMA_RX_D_RST_INIT_COMPLETE |
+-			MTK_WED_WPDMA_RX_D_FSM_RETURN_IDLE);
+-
 -		wed_w32(dev, MTK_WED_WPDMA_RX_D_RST_IDX, 0);
 -	}
-+			wed_w32(dev, MTK_WED_WPDMA_RX_D_RST_IDX, 0);
-+		}
- 
+-
 -	/* reset rro qm */
 -	wed_clr(dev, MTK_WED_CTRL, MTK_WED_CTRL_RX_RRO_QM_EN);
 -	ret = mtk_wed_poll_busy(dev, MTK_WED_CTRL,
@@ -3742,12 +3755,11 @@ index 3c22aaefa..e242445c8 100644
 -		/* disable rro msdu page drv */
 -		wed_clr(dev, MTK_WED_RRO_MSDU_PG_RING2_CFG,
 -			MTK_WED_RRO_MSDU_PG_DRV_EN);
--
 +		if (dev->wlan.hw_rro == MTK_WED_HWRRO_V3) {
 +			/* disable rro msdu page drv */
 +			wed_clr(dev, dev->hw->soc->regmap.msdu_pg_ring2_cfg,
 +				MTK_WED_RRO_MSDU_PG_DRV_EN);
-+
+ 
 +			/* rro mdsu page drv reset */
 +			wed_w32(dev, dev->hw->soc->regmap.msdu_pg_ring2_cfg,
 +				MTK_WED_RRO_MSDU_PG_DRV_CLR);
@@ -3766,7 +3778,7 @@ index 3c22aaefa..e242445c8 100644
  		/* rro data drv reset */
  		wed_w32(dev, MTK_WED_RRO_RX_D_CFG(2),
  			MTK_WED_RRO_RX_D_DRV_CLR);
-@@ -1680,7 +1909,7 @@ mtk_wed_rx_reset(struct mtk_wed_device *dev)
+@@ -1688,7 +1917,7 @@ mtk_wed_rx_reset(struct mtk_wed_device *dev)
  	wed_clr(dev, MTK_WED_CTRL, MTK_WED_CTRL_RX_ROUTE_QM_EN);
  	ret = mtk_wed_poll_busy(dev, MTK_WED_CTRL,
  				MTK_WED_CTRL_RX_ROUTE_QM_BUSY);
@@ -3775,7 +3787,7 @@ index 3c22aaefa..e242445c8 100644
  		mtk_wed_reset(dev, MTK_WED_RESET_RX_ROUTE_QM);
  	} else if (mtk_wed_is_v3_or_greater(dev->hw)) {
  		wed_set(dev, MTK_WED_RTQM_RST, BIT(0));
-@@ -1707,7 +1936,7 @@ mtk_wed_rx_reset(struct mtk_wed_device *dev)
+@@ -1715,7 +1944,7 @@ mtk_wed_rx_reset(struct mtk_wed_device *dev)
  	ret = mtk_wed_poll_busy(dev, MTK_WED_GLO_CFG,
  				MTK_WED_GLO_CFG_RX_DMA_BUSY);
  	wed_clr(dev, MTK_WED_GLO_CFG, MTK_WED_GLO_CFG_RX_DMA_EN);
@@ -3784,7 +3796,7 @@ index 3c22aaefa..e242445c8 100644
  		mtk_wed_reset(dev, MTK_WED_RESET_WED_RX_DMA);
  	} else {
  		wed_set(dev, MTK_WED_RESET_IDX,
-@@ -1721,22 +1950,22 @@ mtk_wed_rx_reset(struct mtk_wed_device *dev)
+@@ -1729,22 +1958,22 @@ mtk_wed_rx_reset(struct mtk_wed_device *dev)
  			  MTK_WED_CTRL_WED_RX_BM_BUSY);
  	mtk_wed_reset(dev, MTK_WED_RESET_RX_BM);
  
@@ -3818,7 +3830,7 @@ index 3c22aaefa..e242445c8 100644
  	/* wed_rx_ring_reset */
  	for (i = 0; i < ARRAY_SIZE(dev->rx_ring); i++) {
  		if (!dev->rx_ring[i].desc)
-@@ -1752,35 +1981,13 @@ mtk_wed_rx_reset(struct mtk_wed_device *dev)
+@@ -1760,35 +1989,13 @@ mtk_wed_rx_reset(struct mtk_wed_device *dev)
  }
  
  static void
@@ -3828,7 +3840,7 @@ index 3c22aaefa..e242445c8 100644
  	bool busy = false;
  	u32 val;
 -	int i;
--
+ 
 -	for (i = 0; i < ARRAY_SIZE(dev->tx_ring); i++) {
 -		if (!dev->tx_ring[i].desc)
 -			continue;
@@ -3836,7 +3848,7 @@ index 3c22aaefa..e242445c8 100644
 -		mtk_wed_ring_reset(&dev->tx_ring[i], MTK_WED_TX_RING_SIZE,
 -				   true);
 -	}
- 
+-
 -	/* 1. reset WED tx DMA */
 -	wed_clr(dev, MTK_WED_GLO_CFG, MTK_WED_GLO_CFG_TX_DMA_EN);
 -	busy = mtk_wed_poll_busy(dev, MTK_WED_GLO_CFG,
@@ -3856,7 +3868,7 @@ index 3c22aaefa..e242445c8 100644
  		val = MTK_WED_WDMA_GLO_CFG_RX_DIS_FSM_AUTO_IDLE |
  		      wed_r32(dev, MTK_WED_WDMA_GLO_CFG);
  		val &= ~MTK_WED_WDMA_GLO_CFG_RX_DRV_EN;
-@@ -1801,7 +2008,7 @@ mtk_wed_reset_dma(struct mtk_wed_device *dev)
+@@ -1809,7 +2016,7 @@ mtk_wed_reset_dma(struct mtk_wed_device *dev)
  		mtk_wed_reset(dev, MTK_WED_RESET_WDMA_INT_AGENT);
  		mtk_wed_reset(dev, MTK_WED_RESET_WDMA_RX_DRV);
  	} else {
@@ -3865,7 +3877,7 @@ index 3c22aaefa..e242445c8 100644
  			/* 1.a. disable prefetch HW */
  			wed_clr(dev, MTK_WED_WDMA_RX_PREF_CFG,
  				MTK_WED_WDMA_RX_PREF_EN);
-@@ -1825,26 +2032,75 @@ mtk_wed_reset_dma(struct mtk_wed_device *dev)
+@@ -1833,26 +2040,75 @@ mtk_wed_reset_dma(struct mtk_wed_device *dev)
  		wed_clr(dev, MTK_WED_WDMA_GLO_CFG,
  			MTK_WED_WDMA_GLO_CFG_RST_INIT_COMPLETE);
  	}
@@ -3877,12 +3889,25 @@ index 3c22aaefa..e242445c8 100644
 +mtk_wed_reset_wdma_rx_dma_v3_1(struct mtk_wed_device *dev)
 +{
 +	u32 val, status;
-+
+ 
+-	for (i = 0; i < 100; i++) {
+-		if (mtk_wed_is_v1(dev->hw))
+-			val = FIELD_GET(MTK_WED_TX_BM_INTF_TKFIFO_FDEP,
+-					wed_r32(dev, MTK_WED_TX_BM_INTF));
+-		else
+-			val = FIELD_GET(MTK_WED_TX_TKID_INTF_TKFIFO_FDEP,
+-					wed_r32(dev, MTK_WED_TX_TKID_INTF));
+-		if (val == 0x40)
+-			break;
+-	}
 +	val = MTK_WED_WDMA_GLO_CFG_FSM_RETURN_IDLE |
 +	      wed_r32(dev, MTK_WED_WDMA_GLO_CFG);
 +	val &= ~MTK_WED_WDMA_GLO_CFG_RX_DRV_EN;
 +	wed_w32(dev, MTK_WED_WDMA_GLO_CFG, val);
-+
+ 
+-	mtk_wed_reset(dev, MTK_WED_RESET_TX_FREE_AGENT);
+-	wed_clr(dev, MTK_WED_CTRL, MTK_WED_CTRL_WED_TX_BM_EN);
+-	mtk_wed_reset(dev, MTK_WED_RESET_TX_BM);
 +	mtk_wed_poll_busy(dev, MTK_WED_WDMA_GLO_CFG,
 +			  MTK_WED_WDMA_GLO_CFG_RX_DRV_BUSY);
 +	mtk_wed_poll_busy(dev, MTK_WED_WDMA_RX_PREF_CFG,
@@ -3901,23 +3926,10 @@ index 3c22aaefa..e242445c8 100644
 +	wed_set(dev, MTK_WED_WDMA_GLO_CFG,
 +		MTK_WED_WDMA_GLO_CFG_DYNAMIC_DMAD_RECYCLE |
 +		MTK_WED_WDMA_GLO_CFG_RX_DRV_EN);
- 
--	for (i = 0; i < 100; i++) {
--		if (mtk_wed_is_v1(dev->hw))
--			val = FIELD_GET(MTK_WED_TX_BM_INTF_TKFIFO_FDEP,
--					wed_r32(dev, MTK_WED_TX_BM_INTF));
--		else
--			val = FIELD_GET(MTK_WED_TX_TKID_INTF_TKFIFO_FDEP,
--					wed_r32(dev, MTK_WED_TX_TKID_INTF));
--		if (val == 0x40)
--			break;
--	}
++
 +	val = MTK_WDMA_GLO_CFG_RX_DMA_BUSY |
 +	      MTK_WDMA_GLO_CFG_TX_DMA_BUSY;
- 
--	mtk_wed_reset(dev, MTK_WED_RESET_TX_FREE_AGENT);
--	wed_clr(dev, MTK_WED_CTRL, MTK_WED_CTRL_WED_TX_BM_EN);
--	mtk_wed_reset(dev, MTK_WED_RESET_TX_BM);
++
 +	readx_poll_timeout(mtk_wdma_read_reset, dev, status,
 +			   !(status & val), 0, 10000);
 +
@@ -3957,7 +3969,7 @@ index 3c22aaefa..e242445c8 100644
  	busy = mtk_wed_poll_busy(dev, MTK_WED_WPDMA_GLO_CFG,
  				 MTK_WED_WPDMA_GLO_CFG_TX_DRV_BUSY);
  	wed_clr(dev, MTK_WED_WPDMA_GLO_CFG,
-@@ -1854,11 +2110,12 @@ mtk_wed_reset_dma(struct mtk_wed_device *dev)
+@@ -1862,11 +2118,12 @@ mtk_wed_reset_dma(struct mtk_wed_device *dev)
  		busy = mtk_wed_poll_busy(dev, MTK_WED_WPDMA_GLO_CFG,
  					 MTK_WED_WPDMA_GLO_CFG_RX_DRV_BUSY);
  
@@ -3972,7 +3984,7 @@ index 3c22aaefa..e242445c8 100644
  			wed_w32(dev, MTK_WED_RX1_CTRL2, 0);
  	} else {
  		wed_w32(dev, MTK_WED_WPDMA_RESET_IDX,
-@@ -1866,12 +2123,101 @@ mtk_wed_reset_dma(struct mtk_wed_device *dev)
+@@ -1874,12 +2131,101 @@ mtk_wed_reset_dma(struct mtk_wed_device *dev)
  			MTK_WED_WPDMA_RESET_IDX_RX);
  		wed_w32(dev, MTK_WED_WPDMA_RESET_IDX, 0);
  	}
@@ -4075,7 +4087,7 @@ index 3c22aaefa..e242445c8 100644
  		wed_w32(dev, MTK_WED_RESET_IDX, MTK_WED_RESET_WPDMA_IDX_RX);
  		wed_w32(dev, MTK_WED_RESET_IDX, 0);
  	}
-@@ -1879,7 +2225,13 @@ mtk_wed_reset_dma(struct mtk_wed_device *dev)
+@@ -1887,7 +2233,13 @@ mtk_wed_reset_dma(struct mtk_wed_device *dev)
  	if (mtk_wed_is_v3_or_greater(dev->hw)) {
  		/* reset amsdu engine */
  		wed_clr(dev, MTK_WED_CTRL, MTK_WED_CTRL_TX_AMSDU_EN);
@@ -4089,7 +4101,7 @@ index 3c22aaefa..e242445c8 100644
  	}
  
  	if (mtk_wed_get_rx_capa(dev))
-@@ -1907,20 +2259,26 @@ mtk_wed_wdma_rx_ring_setup(struct mtk_wed_device *dev, int idx, int size,
+@@ -1915,20 +2267,26 @@ mtk_wed_wdma_rx_ring_setup(struct mtk_wed_device *dev, int idx, int size,
  			   bool reset)
  {
  	struct mtk_wed_ring *wdma;
@@ -4120,7 +4132,7 @@ index 3c22aaefa..e242445c8 100644
  
  	wed_w32(dev, MTK_WED_WDMA_RING_RX(idx) + MTK_WED_RING_OFS_BASE,
  		wdma->desc_phys);
-@@ -1940,8 +2298,8 @@ mtk_wed_wdma_tx_ring_setup(struct mtk_wed_device *dev, int idx, int size,
+@@ -1948,8 +2306,8 @@ mtk_wed_wdma_tx_ring_setup(struct mtk_wed_device *dev, int idx, int size,
  		return -EINVAL;
  
  	wdma = &dev->tx_wdma[idx];
@@ -4131,7 +4143,7 @@ index 3c22aaefa..e242445c8 100644
  		return -ENOMEM;
  
  	if (mtk_wed_is_v3_or_greater(dev->hw)) {
-@@ -2005,6 +2363,12 @@ mtk_wed_ppe_check(struct mtk_wed_device *dev, struct sk_buff *skb,
+@@ -2013,6 +2371,12 @@ mtk_wed_ppe_check(struct mtk_wed_device *dev, struct sk_buff *skb,
  	mtk_ppe_check_skb(eth->ppe[dev->hw->index], skb, hash);
  }
  
@@ -4144,7 +4156,7 @@ index 3c22aaefa..e242445c8 100644
  static void
  mtk_wed_configure_irq(struct mtk_wed_device *dev, u32 irq_mask)
  {
-@@ -2049,15 +2413,23 @@ mtk_wed_configure_irq(struct mtk_wed_device *dev, u32 irq_mask)
+@@ -2057,15 +2421,23 @@ mtk_wed_configure_irq(struct mtk_wed_device *dev, u32 irq_mask)
  				   dev->wlan.txfree_tbit));
  
  		if (mtk_wed_get_rx_capa(dev)) {
@@ -4177,7 +4189,7 @@ index 3c22aaefa..e242445c8 100644
  
  			wdma_mask |= FIELD_PREP(MTK_WDMA_INT_MASK_TX_DONE,
  						GENMASK(1, 0));
-@@ -2115,22 +2487,35 @@ mtk_wed_dma_enable(struct mtk_wed_device *dev)
+@@ -2128,22 +2500,35 @@ mtk_wed_dma_enable(struct mtk_wed_device *dev)
  		return;
  	}
  
@@ -4223,7 +4235,7 @@ index 3c22aaefa..e242445c8 100644
  			MTK_WED_WPDMA_GLO_CFG_RX_DRV_EVENT_PKT_FMT_CHK |
  			MTK_WED_WPDMA_GLO_CFG_RX_DRV_UNS_VER_FORCE_4);
  
-@@ -2149,18 +2534,21 @@ mtk_wed_dma_enable(struct mtk_wed_device *dev)
+@@ -2162,18 +2547,21 @@ mtk_wed_dma_enable(struct mtk_wed_device *dev)
  		MTK_WED_WDMA_GLO_CFG_TX_DRV_EN |
  		MTK_WED_WDMA_GLO_CFG_TX_DDONE_CHK);
  
@@ -4251,7 +4263,7 @@ index 3c22aaefa..e242445c8 100644
  		wed_set(dev, MTK_WED_RRO_RX_D_CFG(2), MTK_WED_RRO_RX_D_DRV_EN);
  		wdma_set(dev, MTK_WDMA_PREF_TX_CFG, MTK_WDMA_PREF_TX_CFG_PREF_EN);
  		wdma_set(dev, MTK_WDMA_WRBK_TX_CFG, MTK_WDMA_WRBK_TX_CFG_WRBK_EN);
-@@ -2173,7 +2561,7 @@ mtk_wed_dma_enable(struct mtk_wed_device *dev)
+@@ -2186,7 +2574,7 @@ mtk_wed_dma_enable(struct mtk_wed_device *dev)
  		if (!(ring->flags & MTK_WED_RING_CONFIGURED))
  			continue; /* queue is not configured by mt76 */
  
@@ -4260,7 +4272,7 @@ index 3c22aaefa..e242445c8 100644
  			dev_err(dev->hw->dev,
  				"rx_ring(%d) dma enable failed\n", i);
  			continue;
-@@ -2200,14 +2588,19 @@ mtk_wed_start_hw_rro(struct mtk_wed_device *dev, u32 irq_mask, bool reset)
+@@ -2213,14 +2601,19 @@ mtk_wed_start_hw_rro(struct mtk_wed_device *dev, u32 irq_mask, bool reset)
  		return;
  
  	if (reset) {
@@ -4284,7 +4296,7 @@ index 3c22aaefa..e242445c8 100644
  
  	wed_w32(dev, MTK_WED_WPDMA_INT_CTRL_RRO_RX,
  		MTK_WED_WPDMA_INT_CTRL_RRO_RX0_EN |
-@@ -2219,25 +2612,37 @@ mtk_wed_start_hw_rro(struct mtk_wed_device *dev, u32 irq_mask, bool reset)
+@@ -2232,25 +2625,37 @@ mtk_wed_start_hw_rro(struct mtk_wed_device *dev, u32 irq_mask, bool reset)
  		FIELD_PREP(MTK_WED_WPDMA_INT_CTRL_RRO_RX1_DONE_TRIG,
  			   dev->wlan.rro_rx_tbit[1]));
  
@@ -4337,7 +4349,7 @@ index 3c22aaefa..e242445c8 100644
  
  	for (i = 0; i < MTK_WED_RX_QUEUES; i++) {
  		struct mtk_wed_ring *ring = &dev->rx_rro_ring[i];
-@@ -2253,6 +2658,8 @@ mtk_wed_start_hw_rro(struct mtk_wed_device *dev, u32 irq_mask, bool reset)
+@@ -2266,6 +2671,8 @@ mtk_wed_start_hw_rro(struct mtk_wed_device *dev, u32 irq_mask, bool reset)
  	for (i = 0; i < MTK_WED_RX_PAGE_QUEUES; i++) {
  		struct mtk_wed_ring *ring = &dev->rx_page_ring[i];
  
@@ -4346,7 +4358,7 @@ index 3c22aaefa..e242445c8 100644
  		if (!(ring->flags & MTK_WED_RING_CONFIGURED))
  			continue;
  
-@@ -2273,6 +2680,7 @@ mtk_wed_rro_rx_ring_setup(struct mtk_wed_device *dev, int idx,
+@@ -2286,6 +2693,7 @@ mtk_wed_rro_rx_ring_setup(struct mtk_wed_device *dev, int idx,
  		readl(regs));
  	wed_w32(dev, MTK_WED_RRO_RX_D_RX(idx) + MTK_WED_RING_OFS_COUNT,
  		readl(regs + MTK_WED_RING_OFS_COUNT));
@@ -4354,7 +4366,7 @@ index 3c22aaefa..e242445c8 100644
  	ring->flags |= MTK_WED_RING_CONFIGURED;
  }
  
-@@ -2286,6 +2694,7 @@ mtk_wed_msdu_pg_rx_ring_setup(struct mtk_wed_device *dev, int idx, void __iomem
+@@ -2299,6 +2707,7 @@ mtk_wed_msdu_pg_rx_ring_setup(struct mtk_wed_device *dev, int idx, void __iomem
  		readl(regs));
  	wed_w32(dev, MTK_WED_RRO_MSDU_PG_CTRL0(idx) + MTK_WED_RING_OFS_COUNT,
  		readl(regs + MTK_WED_RING_OFS_COUNT));
@@ -4362,7 +4374,7 @@ index 3c22aaefa..e242445c8 100644
  	ring->flags |= MTK_WED_RING_CONFIGURED;
  }
  
-@@ -2353,6 +2762,21 @@ mtk_wed_ind_rx_ring_setup(struct mtk_wed_device *dev, void __iomem *regs)
+@@ -2366,6 +2775,21 @@ mtk_wed_ind_rx_ring_setup(struct mtk_wed_device *dev, void __iomem *regs)
  	return 0;
  }
  
@@ -4384,7 +4396,7 @@ index 3c22aaefa..e242445c8 100644
  static void
  mtk_wed_start(struct mtk_wed_device *dev, u32 irq_mask)
  {
-@@ -2387,7 +2811,7 @@ mtk_wed_start(struct mtk_wed_device *dev, u32 irq_mask)
+@@ -2413,7 +2837,7 @@ mtk_wed_start(struct mtk_wed_device *dev, u32 irq_mask)
  
  		val |= BIT(0) | (BIT(1) * !!dev->hw->index);
  		regmap_write(dev->hw->mirror, dev->hw->index * 4, val);
@@ -4393,7 +4405,7 @@ index 3c22aaefa..e242445c8 100644
  		/* driver set mid ready and only once */
  		wed_w32(dev, MTK_WED_EXT_INT_MASK1,
  			MTK_WED_EXT_INT_STATUS_WPDMA_MID_RDY);
-@@ -2397,7 +2821,7 @@ mtk_wed_start(struct mtk_wed_device *dev, u32 irq_mask)
+@@ -2423,7 +2847,7 @@ mtk_wed_start(struct mtk_wed_device *dev, u32 irq_mask)
  		wed_r32(dev, MTK_WED_EXT_INT_MASK1);
  		wed_r32(dev, MTK_WED_EXT_INT_MASK2);
  
@@ -4402,7 +4414,7 @@ index 3c22aaefa..e242445c8 100644
  			wed_w32(dev, MTK_WED_EXT_INT_MASK3,
  				MTK_WED_EXT_INT_STATUS_WPDMA_MID_RDY);
  			wed_r32(dev, MTK_WED_EXT_INT_MASK3);
-@@ -2411,6 +2835,7 @@ mtk_wed_start(struct mtk_wed_device *dev, u32 irq_mask)
+@@ -2437,6 +2861,7 @@ mtk_wed_start(struct mtk_wed_device *dev, u32 irq_mask)
  	mtk_wed_amsdu_init(dev);
  
  	mtk_wed_dma_enable(dev);
@@ -4410,7 +4422,7 @@ index 3c22aaefa..e242445c8 100644
  	dev->running = true;
  }
  
-@@ -2447,8 +2872,20 @@ mtk_wed_attach(struct mtk_wed_device *dev)
+@@ -2473,8 +2898,20 @@ mtk_wed_attach(struct mtk_wed_device *dev)
  	device = dev->wlan.bus_type == MTK_WED_BUS_PCIE
  		? &dev->wlan.pci_dev->dev
  		: &dev->wlan.platform_dev->dev;
@@ -4433,7 +4445,7 @@ index 3c22aaefa..e242445c8 100644
  
  	dev->hw = hw;
  	dev->dev = hw->dev;
-@@ -2465,6 +2902,11 @@ mtk_wed_attach(struct mtk_wed_device *dev)
+@@ -2491,6 +2928,11 @@ mtk_wed_attach(struct mtk_wed_device *dev)
  	    of_dma_is_coherent(hw->eth->dev->of_node))
  		mtk_eth_set_dma_device(hw->eth, hw->dev);
  
@@ -4445,7 +4457,7 @@ index 3c22aaefa..e242445c8 100644
  	ret = mtk_wed_tx_buffer_alloc(dev);
  	if (ret)
  		goto out;
-@@ -2473,7 +2915,7 @@ mtk_wed_attach(struct mtk_wed_device *dev)
+@@ -2499,7 +2941,7 @@ mtk_wed_attach(struct mtk_wed_device *dev)
  	if (ret)
  		goto out;
  
@@ -4454,7 +4466,7 @@ index 3c22aaefa..e242445c8 100644
  		ret = mtk_wed_rro_alloc(dev);
  		if (ret)
  			goto out;
-@@ -2520,8 +2962,8 @@ mtk_wed_tx_ring_setup(struct mtk_wed_device *dev, int idx, void __iomem *regs,
+@@ -2546,8 +2988,8 @@ mtk_wed_tx_ring_setup(struct mtk_wed_device *dev, int idx, void __iomem *regs,
  	if (WARN_ON(idx >= ARRAY_SIZE(dev->tx_ring)))
  		return -EINVAL;
  
@@ -4465,7 +4477,7 @@ index 3c22aaefa..e242445c8 100644
  		return -ENOMEM;
  
  	if (mtk_wed_wdma_rx_ring_setup(dev, idx, MTK_WED_WDMA_RING_SIZE,
-@@ -2595,8 +3037,8 @@ mtk_wed_rx_ring_setup(struct mtk_wed_device *dev, int idx, void __iomem *regs,
+@@ -2621,8 +3063,8 @@ mtk_wed_rx_ring_setup(struct mtk_wed_device *dev, int idx, void __iomem *regs,
  	if (WARN_ON(idx >= ARRAY_SIZE(dev->rx_ring)))
  		return -EINVAL;
  
@@ -4476,7 +4488,7 @@ index 3c22aaefa..e242445c8 100644
  		return -ENOMEM;
  
  	if (mtk_wed_wdma_tx_ring_setup(dev, idx, MTK_WED_WDMA_RING_SIZE,
-@@ -2607,6 +3049,8 @@ mtk_wed_rx_ring_setup(struct mtk_wed_device *dev, int idx, void __iomem *regs,
+@@ -2633,6 +3075,8 @@ mtk_wed_rx_ring_setup(struct mtk_wed_device *dev, int idx, void __iomem *regs,
  	ring->wpdma = regs;
  	ring->flags |= MTK_WED_RING_CONFIGURED;
  
@@ -4485,7 +4497,7 @@ index 3c22aaefa..e242445c8 100644
  	/* WPDMA ->  WED */
  	wpdma_rx_w32(dev, idx, MTK_WED_RING_OFS_BASE, ring->desc_phys);
  	wpdma_rx_w32(dev, idx, MTK_WED_RING_OFS_COUNT, MTK_WED_RX_RING_SIZE);
-@@ -2624,7 +3068,9 @@ mtk_wed_irq_get(struct mtk_wed_device *dev, u32 mask)
+@@ -2650,7 +3094,9 @@ mtk_wed_irq_get(struct mtk_wed_device *dev, u32 mask)
  {
  	u32 val, ext_mask;
  
@@ -4496,7 +4508,7 @@ index 3c22aaefa..e242445c8 100644
  		ext_mask = MTK_WED_EXT_INT_STATUS_RX_DRV_COHERENT |
  			   MTK_WED_EXT_INT_STATUS_TKID_WO_PYLD;
  	else
-@@ -2800,6 +3246,16 @@ mtk_wed_setup_tc(struct mtk_wed_device *wed, struct net_device *dev,
+@@ -2826,6 +3272,16 @@ mtk_wed_setup_tc(struct mtk_wed_device *wed, struct net_device *dev,
  	}
  }
  
@@ -4513,7 +4525,7 @@ index 3c22aaefa..e242445c8 100644
  void mtk_wed_add_hw(struct device_node *np, struct mtk_eth *eth,
  		    void __iomem *wdma, phys_addr_t wdma_phy,
  		    int index)
-@@ -2819,11 +3275,14 @@ void mtk_wed_add_hw(struct device_node *np, struct mtk_eth *eth,
+@@ -2845,11 +3301,14 @@ void mtk_wed_add_hw(struct device_node *np, struct mtk_eth *eth,
  		.irq_set_mask = mtk_wed_irq_set_mask,
  		.detach = mtk_wed_detach,
  		.ppe_check = mtk_wed_ppe_check,
@@ -4528,7 +4540,7 @@ index 3c22aaefa..e242445c8 100644
  	};
  	struct device_node *eth_np = eth->dev->of_node;
  	struct platform_device *pdev;
-@@ -2865,14 +3324,17 @@ void mtk_wed_add_hw(struct device_node *np, struct mtk_eth *eth,
+@@ -2891,14 +3350,17 @@ void mtk_wed_add_hw(struct device_node *np, struct mtk_eth *eth,
  	hw->wdma = wdma;
  	hw->index = index;
  	hw->irq = irq;
@@ -4549,7 +4561,7 @@ index 3c22aaefa..e242445c8 100644
  		break;
  	default:
  	case 1:
-@@ -2880,6 +3342,7 @@ void mtk_wed_add_hw(struct device_node *np, struct mtk_eth *eth,
+@@ -2906,6 +3368,7 @@ void mtk_wed_add_hw(struct device_node *np, struct mtk_eth *eth,
  				"mediatek,pcie-mirror");
  		hw->hifsys = syscon_regmap_lookup_by_phandle(eth_np,
  				"mediatek,hifsys");
@@ -4558,7 +4570,7 @@ index 3c22aaefa..e242445c8 100644
  			kfree(hw);
  			goto unlock;
 diff --git a/drivers/net/ethernet/mediatek/mtk_wed.h b/drivers/net/ethernet/mediatek/mtk_wed.h
-index b49aee9a8..95e979d8d 100644
+index b49aee9..95e979d 100644
 --- a/drivers/net/ethernet/mediatek/mtk_wed.h
 +++ b/drivers/net/ethernet/mediatek/mtk_wed.h
 @@ -20,9 +20,11 @@ struct mtk_wed_soc_data {
@@ -4615,7 +4627,7 @@ index b49aee9a8..95e979d8d 100644
  
  	switch (dev->hw->index) {
 diff --git a/drivers/net/ethernet/mediatek/mtk_wed_mcu.c b/drivers/net/ethernet/mediatek/mtk_wed_mcu.c
-index f0086b894..ecc39f155 100644
+index f0086b8..ecc39f1 100644
 --- a/drivers/net/ethernet/mediatek/mtk_wed_mcu.c
 +++ b/drivers/net/ethernet/mediatek/mtk_wed_mcu.c
 @@ -234,7 +234,7 @@ int mtk_wed_mcu_msg_update(struct mtk_wed_device *dev, int id, void *data,
@@ -4628,7 +4640,7 @@ index f0086b894..ecc39f155 100644
  
  	if (WARN_ON(!wo))
 diff --git a/drivers/net/ethernet/mediatek/mtk_wed_regs.h b/drivers/net/ethernet/mediatek/mtk_wed_regs.h
-index c71190924..2cfebe85d 100644
+index e5f8310..7d22489 100644
 --- a/drivers/net/ethernet/mediatek/mtk_wed_regs.h
 +++ b/drivers/net/ethernet/mediatek/mtk_wed_regs.h
 @@ -24,6 +24,8 @@ struct mtk_wdma_desc {
@@ -4715,7 +4727,7 @@ index c71190924..2cfebe85d 100644
  
  #define MTK_WED_RX_BM_BASE				0xd84
  #define MTK_WED_RX_BM_INIT_PTR				0xd88
-@@ -672,10 +683,12 @@ struct mtk_wdma_desc {
+@@ -673,10 +684,12 @@ struct mtk_wdma_desc {
  #define MTK_WED_RRO_MSDU_PG_DRV_EN			BIT(31)
  
  #define MTK_WED_RRO_MSDU_PG_CTRL0(_n)			(0xe5c + (_n) * 0xc)
@@ -4728,7 +4740,7 @@ index c71190924..2cfebe85d 100644
  
  #define MTK_WED_RRO_RX_MAGIC_CNT			BIT(13)
  
-@@ -685,6 +698,7 @@ struct mtk_wdma_desc {
+@@ -686,6 +699,7 @@ struct mtk_wdma_desc {
  
  #define MTK_WED_RRO_PG_BM_RX_DMAM			0xeb0
  #define MTK_WED_RRO_PG_BM_RX_SDL0			GENMASK(13, 0)
@@ -4736,7 +4748,7 @@ index c71190924..2cfebe85d 100644
  
  #define MTK_WED_RRO_PG_BM_BASE				0xeb4
  #define MTK_WED_RRO_PG_BM_INIT_PTR			0xeb8
-@@ -714,6 +728,7 @@ struct mtk_wdma_desc {
+@@ -715,6 +729,7 @@ struct mtk_wdma_desc {
  #define MTK_WED_RX_IND_CMD_BUSY				GENMASK(31, 0)
  
  #define MTK_WED_RX_IND_CMD_CNT0				0xf20
@@ -4744,7 +4756,7 @@ index c71190924..2cfebe85d 100644
  #define MTK_WED_RX_IND_CMD_DBG_CNT_EN			BIT(31)
  
  #define MTK_WED_RX_IND_CMD_CNT(_n)			(0xf20 + (_n) * 0x4)
-@@ -806,10 +821,50 @@ struct mtk_wdma_desc {
+@@ -807,10 +822,50 @@ struct mtk_wdma_desc {
  #define MTK_WED_AMSDU_QMEM_TID6_QTAIL			GENMASK(27, 16)
  #define MTK_WED_AMSDU_QMEM_TID7_QTAIL			GENMASK(11, 0)
  
@@ -4797,7 +4809,7 @@ index c71190924..2cfebe85d 100644
 +#define MTK_WED_RRO_PG_BM_RANGE_SW_BUF			GENMASK(15, 0)
  #endif
 diff --git a/drivers/net/ethernet/mediatek/mtk_wed_wo.c b/drivers/net/ethernet/mediatek/mtk_wed_wo.c
-index 7063c78bd..0199252cd 100644
+index 7063c78..0199252 100644
 --- a/drivers/net/ethernet/mediatek/mtk_wed_wo.c
 +++ b/drivers/net/ethernet/mediatek/mtk_wed_wo.c
 @@ -465,6 +465,9 @@ int mtk_wed_wo_init(struct mtk_wed_hw *hw)
@@ -4820,7 +4832,7 @@ index 7063c78bd..0199252cd 100644
  	mtk_wed_wo_hw_deinit(wo);
  }
 diff --git a/drivers/net/pcs/pcs-mtk-lynxi.c b/drivers/net/pcs/pcs-mtk-lynxi.c
-index 3b65949bf..97bf42964 100644
+index 3dbf5e7..c1bff71 100644
 --- a/drivers/net/pcs/pcs-mtk-lynxi.c
 +++ b/drivers/net/pcs/pcs-mtk-lynxi.c
 @@ -67,7 +67,7 @@
@@ -4833,7 +4845,7 @@ index 3b65949bf..97bf42964 100644
  /* Register to QPHY wrapper control */
  #define SGMSYS_QPHY_WRAP_CTRL		0xec
 diff --git a/drivers/net/phy/mediatek/mtk-2p5ge.c b/drivers/net/phy/mediatek/mtk-2p5ge.c
-index 88239cdae..0a6db896c 100644
+index 88239cd..0a6db89 100644
 --- a/drivers/net/phy/mediatek/mtk-2p5ge.c
 +++ b/drivers/net/phy/mediatek/mtk-2p5ge.c
 @@ -198,10 +198,12 @@ static int mt7987_2p5ge_phy_load_fw(struct phy_device *phydev)
@@ -4915,7 +4927,7 @@ index 88239cdae..0a6db896c 100644
  	release_firmware(fw);
  free_pmb_addr:
 diff --git a/drivers/net/phy/phylink.c b/drivers/net/phy/phylink.c
-index ebc3a0f8f..dba6d6f9e 100644
+index ebc3a0f..dba6d6f 100644
 --- a/drivers/net/phy/phylink.c
 +++ b/drivers/net/phy/phylink.c
 @@ -1810,8 +1810,10 @@ static void phylink_resolve(struct work_struct *w)
@@ -4930,7 +4942,7 @@ index ebc3a0f8f..dba6d6f9e 100644
  		retrigger = true;
  	} else if (pl->act_link_an_mode == MLO_AN_FIXED) {
 diff --git a/include/linux/soc/mediatek/mtk_wed.h b/include/linux/soc/mediatek/mtk_wed.h
-index 5c3358e03..320765134 100644
+index 5c3358e..3207651 100644
 --- a/include/linux/soc/mediatek/mtk_wed.h
 +++ b/include/linux/soc/mediatek/mtk_wed.h
 @@ -56,6 +56,20 @@ enum mtk_wed_bus_tye {
@@ -5090,7 +5102,7 @@ index 5c3358e03..320765134 100644
 +
  #endif
 diff --git a/include/net/netfilter/nf_flow_table.h b/include/net/netfilter/nf_flow_table.h
-index 2709725ee..e3c9ff76f 100644
+index 0a616e6..df815d9 100644
 --- a/include/net/netfilter/nf_flow_table.h
 +++ b/include/net/netfilter/nf_flow_table.h
 @@ -153,6 +153,14 @@ struct flow_offload_tuple {
@@ -5134,7 +5146,7 @@ index 2709725ee..e3c9ff76f 100644
  nf_flow_table_offload_add_cb(struct nf_flowtable *flow_table,
  			     flow_setup_cb_t *cb, void *cb_priv)
 diff --git a/net/netfilter/nf_flow_table_core.c b/net/netfilter/nf_flow_table_core.c
-index 0983f89d3..2f10a7972 100644
+index 76f3261..9aea04c 100644
 --- a/net/netfilter/nf_flow_table_core.c
 +++ b/net/netfilter/nf_flow_table_core.c
 @@ -5,6 +5,7 @@
@@ -5253,17 +5265,17 @@ index 0983f89d3..2f10a7972 100644
  		return;
  
  	nf_flow_offload_add(flow_table, flow);
-@@ -432,7 +511,8 @@ static void nf_flow_offload_gc_step(struct nf_flowtable *flow_table,
+@@ -546,7 +625,8 @@ static void nf_flow_offload_gc_step(struct nf_flowtable *flow_table,
  		if (test_bit(NF_FLOW_HW, &flow->flags)) {
  			if (!test_bit(NF_FLOW_HW_DYING, &flow->flags))
  				nf_flow_offload_del(flow_table, flow);
 -			else if (test_bit(NF_FLOW_HW_DEAD, &flow->flags))
 +			else if (test_bit(NF_FLOW_HW_DEAD, &flow->flags) &&
-+				 !test_bit(NF_FLOW_HW_PENDING, &flow->flags))
++				 !test_bit(NF_FLOW_PENDING, &flow->flags))
  				flow_offload_del(flow_table, flow);
  		} else {
  			flow_offload_del(flow_table, flow);
-@@ -604,6 +684,224 @@ void nf_flow_table_cleanup(struct net_device *dev)
+@@ -718,6 +798,224 @@ void nf_flow_table_cleanup(struct net_device *dev)
  }
  EXPORT_SYMBOL_GPL(nf_flow_table_cleanup);
  
@@ -5488,7 +5500,7 @@ index 0983f89d3..2f10a7972 100644
  void nf_flow_table_free(struct nf_flowtable *flow_table)
  {
  	mutex_lock(&flowtable_lock);
-@@ -702,8 +1000,14 @@ static int __init nf_flow_table_module_init(void)
+@@ -816,8 +1114,14 @@ static int __init nf_flow_table_module_init(void)
  	if (ret)
  		goto out_bpf;
  
@@ -5503,7 +5515,7 @@ index 0983f89d3..2f10a7972 100644
  out_bpf:
  	nf_flow_table_offload_exit();
  out_offload:
-@@ -713,6 +1017,7 @@ static int __init nf_flow_table_module_init(void)
+@@ -827,6 +1131,7 @@ static int __init nf_flow_table_module_init(void)
  
  static void __exit nf_flow_table_module_exit(void)
  {
@@ -5512,7 +5524,7 @@ index 0983f89d3..2f10a7972 100644
  	rcu_barrier();
  	nf_flow_table_offload_exit();
 diff --git a/net/netfilter/nf_flow_table_offload.c b/net/netfilter/nf_flow_table_offload.c
-index 8e3edc7c3..0d5d8ba0e 100644
+index 2af7d64..f4fcb7c 100644
 --- a/net/netfilter/nf_flow_table_offload.c
 +++ b/net/netfilter/nf_flow_table_offload.c
 @@ -4,6 +4,7 @@
@@ -5602,7 +5614,7 @@ index 8e3edc7c3..0d5d8ba0e 100644
  	err = nf_flow_offload_alloc(offload, flow_rule);
  	if (err < 0)
  		return;
-@@ -987,14 +1055,6 @@ static void flow_offload_work_add(struct flow_offload_work *offload)
+@@ -987,15 +1055,6 @@ static void flow_offload_work_add(struct flow_offload_work *offload)
  	nf_flow_offload_destroy(flow_rule);
  }
  
@@ -5612,12 +5624,13 @@ index 8e3edc7c3..0d5d8ba0e 100644
 -	flow_offload_tuple_del(offload, FLOW_OFFLOAD_DIR_ORIGINAL);
 -	if (test_bit(NF_FLOW_HW_BIDIRECTIONAL, &offload->flow->flags))
 -		flow_offload_tuple_del(offload, FLOW_OFFLOAD_DIR_REPLY);
+-	set_bit(NF_FLOW_HW_DEAD, &offload->flow->flags);
 -}
 -
  static void flow_offload_tuple_stats(struct flow_offload_work *offload,
  				     enum flow_offload_tuple_dir dir,
  				     struct flow_stats *stats)
-@@ -1031,6 +1091,18 @@ static void flow_offload_work_stats(struct flow_offload_work *offload)
+@@ -1032,6 +1091,19 @@ static void flow_offload_work_stats(struct flow_offload_work *offload)
  	}
  }
  
@@ -5631,12 +5644,13 @@ index 8e3edc7c3..0d5d8ba0e 100644
 +	flow_offload_tuple_del(offload, FLOW_OFFLOAD_DIR_ORIGINAL);
 +	if (test_bit(NF_FLOW_HW_BIDIRECTIONAL, &offload->flow->flags))
 +		flow_offload_tuple_del(offload, FLOW_OFFLOAD_DIR_REPLY);
++	set_bit(NF_FLOW_HW_DEAD, &offload->flow->flags);
 +}
 +
  static void flow_offload_work_handler(struct work_struct *work)
  {
  	struct flow_offload_work *offload;
-@@ -1152,6 +1224,7 @@ void nf_flow_table_offload_flush_cleanup(struct nf_flowtable *flowtable)
+@@ -1148,6 +1220,7 @@ void nf_flow_table_offload_flush_cleanup(struct nf_flowtable *flowtable)
  	if (nf_flowtable_hw_offload(flowtable)) {
  		flush_workqueue(nf_flow_offload_del_wq);
  		nf_flow_table_gc_run(flowtable);
@@ -5644,7 +5658,7 @@ index 8e3edc7c3..0d5d8ba0e 100644
  	}
  }
  
-@@ -1263,6 +1336,19 @@ int nf_flow_table_offload_setup(struct nf_flowtable *flowtable,
+@@ -1259,6 +1332,19 @@ int nf_flow_table_offload_setup(struct nf_flowtable *flowtable,
  	if (!nf_flowtable_hw_offload(flowtable))
  		return nf_flow_offload_xdp_setup(flowtable, dev, cmd);
  
@@ -5665,10 +5679,10 @@ index 8e3edc7c3..0d5d8ba0e 100644
  		err = nf_flow_table_offload_cmd(&bo, flowtable, dev, cmd,
  						&extack);
 diff --git a/net/netfilter/nft_flow_offload.c b/net/netfilter/nft_flow_offload.c
-index d22671ea7..2950bb4bc 100644
+index ed9eb57..70e6365 100644
 --- a/net/netfilter/nft_flow_offload.c
 +++ b/net/netfilter/nft_flow_offload.c
-@@ -203,8 +203,10 @@ static void nft_dev_forward_path(struct nf_flow_route *route,
+@@ -204,8 +204,10 @@ static void nft_dev_forward_path(struct nf_flow_route *route,
  	unsigned char ha[ETH_ALEN];
  	int i;
  
@@ -5681,7 +5695,7 @@ index d22671ea7..2950bb4bc 100644
  	if (!info.indev || !nft_flowtable_find_dev(info.indev, ft))
  		return;
 diff --git a/net/netfilter/xt_FLOWOFFLOAD.c b/net/netfilter/xt_FLOWOFFLOAD.c
-index 08e0b945b..42772fde9 100644
+index 08e0b94..42772fd 100644
 --- a/net/netfilter/xt_FLOWOFFLOAD.c
 +++ b/net/netfilter/xt_FLOWOFFLOAD.c
 @@ -397,8 +397,10 @@ static void nf_dev_forward_path(struct nf_flow_route *route,

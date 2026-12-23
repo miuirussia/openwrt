@@ -2,7 +2,7 @@
 
 Source: [plcharriere/gl-mt3600be-openwrt at 92b668321f968b3bfe3b6a1de23317fe0f3f52ad](https://github.com/plcharriere/gl-mt3600be-openwrt/tree/92b668321f968b3bfe3b6a1de23317fe0f3f52ad). The comparison starts at its upstream parent `89e69d9` before the GL-MT3600BE changes. The full base commit, source filenames, original patch SHA-256 checksums, and disposition of all 115 patches are recorded in [plcharriere.json](plcharriere.json).
 
-106 missing patches are backported in the bundles below. Nine fixes are already covered by the locked sources. OpenWrt, kernel, feed, and package source versions remain pinned as before: OpenWrt 25.12.6, Linux 6.12.112, backports 6.18.55, and mt76 `39c960c3ada558b4c2e7915772483d3731573d09`. Original authors and sign-offs are retained in each bundle; individual source patches remain accessible through the pinned source tree and inventory.
+101 missing patches are backported in the bundles below. Fourteen fixes are already covered by the locked sources. The current lock pins OpenWrt 25.12.7, Linux 6.12.122, backports 6.18.67, mt76 `39c960c3ada558b4c2e7915772483d3731573d09`, and the official release feeds. Original authors and sign-offs are retained in each bundle; individual source patches remain accessible through the pinned source tree and inventory.
 
 | Bundle | Changes |
 | --- | --- |
@@ -14,11 +14,13 @@ Source: [plcharriere/gl-mt3600be-openwrt at 92b668321f968b3bfe3b6a1de23317fe0f3f
 | [openwrt/190-plcharriere-iwinfo.patch](openwrt/190-plcharriere-iwinfo.patch) | Multi-radio interface lookup, band filtering, and frequency-list initialization |
 | [openwrt/200-plcharriere-board-integration.patch](openwrt/200-plcharriere-board-integration.patch) | Board defaults, WED module options, RSS packet steering, PHY firmware v7.3, LEDs, radio setup, PCIe Wi-Fi reset, and NAND geometry |
 
-The already-covered fixes are mt76 disassociation queue selection (`113`), mac80211 stable fixes `909` through `915`, and mt76 key upload (`138`). The older mt76 implementation always creates the link and already uploads its keys in `mt7996_vif_link_add()`; it does not have the newer link-reuse helper that `138` fixes.
+The already-covered fixes are mt76 disassociation queue selection (`113`), cfg80211 RTS threshold handling (`900`), mac80211 stable fixes `909` through `919`, and mt76 key upload (`138`). The older mt76 implementation always creates the link and already uploads its keys in `mt7996_vif_link_add()`; it does not have the newer link-reuse helper that `138` fixes.
 
 ## Adaptation details
 
 These bundles apply after the existing local patches. Nested package patches run after the locked upstream series, including the existing always-apply-TXD workaround. Kernel changes run after the target series and the local netfs and RTL8221B PHY-mode EEE patches. The board retains the RTL822x SerDes fixes and userspace fan control.
+
+The 25.12.7 refresh preserves upstream's NAPI allocation before netdev registration, cancels pending reset work on probe failure, and releases every RSS NAPI instance during cleanup. Flow deletion retains the upstream hardware-dead flag after collecting final counters. Wi-Fi antenna settings remain conditional on an antenna configuration change.
 
 The port uses the Linux 6.12 Net DIM calling convention, existing flowtable pending/dead synchronization, and the older combined flowtable path implementation. It retains the older WED callback interface and adds the station-flush callback and WCID accounting needed by the new lifetime fixes. Station flows are flushed after the station is unpublished and before its WCID is released. PCS references are released during device cleanup.
 
@@ -28,7 +30,7 @@ For mt76, the masked DMA accessors cover WED, NPU, and plain MMIO builds. The fi
 
 ## Kernel modules and rebuilding
 
-`openwrt.lock.json` selects official vermagic: the builder forces the release hash `f0a7348f9cb959e1bf4d0447669b031e`. WED, flowtable, and wireless structures and callbacks still change across this port, so affected modules need a matching build despite the shared hash. Compatibility of unrelated official modules has not been verified. The original source and firmware artifact caches have not been reset by this port.
+`openwrt.lock.json` selects official vermagic: the builder forces the release hash `d8fec27422a1f85c9ef6749beff86102`. WED, flowtable, and wireless structures and callbacks still change across this port, so affected modules need a matching build despite the shared hash. Compatibility of unrelated official modules has not been verified. The original source and firmware artifact caches have not been reset by this port.
 
 Rebuild the firmware with the new source inputs:
 
@@ -38,6 +40,8 @@ Rebuild the firmware with the new source inputs:
 ```
 
 ## Validation
+
+For 25.12.7, release metadata and the OpenWrt patch series were checked for all three device profiles, and each profile passed configuration validation. The refreshed kernel and mac80211 bundles apply without fuzz to their locked sources. ARM64 compile checks passed for the affected Ethernet/WED, PHY, PCS, flow-offload, cfg80211, and mac80211 objects; the wireless check skips final module linking against the incomplete kernel build. The current unit suite ran 106 tests: 104 passed and two were skipped because the host APK tool and ucode interpreter were unavailable.
 
 Validation includes applying the OpenWrt series to the locked commit, replaying nested patches against the locked package sources, cross-compiling the affected Linux networking objects and cfg80211/mac80211/mt7996 modules, and compiling hostapd with 802.11ac/ax/be/r, SAE, and OCV enabled. The standalone module checks allow unresolved kernel symbols at modpost because a complete kernel image is not linked in that check.
 

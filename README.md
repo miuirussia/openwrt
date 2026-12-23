@@ -1,6 +1,6 @@
 # OpenWrt for GL-MT3600BE and Cudy TR3000
 
-[OpenWrt 25.12.6](https://downloads.openwrt.org/releases/25.12.6/targets/mediatek/filogic/) for GL-MT3600BE and Cudy TR3000 v1 (`mediatek/filogic`), Linux 6.12.112. Includes LuCI with HTTPS, English and Russian, the Outline theme, Forkop, WireGuard, AmneziaWG, temperature sensors, and zram swap. GL-MT3600BE also includes fan control.
+[OpenWrt 25.12.7](https://downloads.openwrt.org/releases/25.12.7/targets/mediatek/filogic/) for GL-MT3600BE and Cudy TR3000 v1 (`mediatek/filogic`), Linux 6.12.122. Includes LuCI with HTTPS, English and Russian, the Outline theme, Forkop, WireGuard, AmneziaWG, temperature sensors, and zram swap. GL-MT3600BE also includes fan control.
 
 On a fresh install or factory reset: hostname `Beryl7` (GL-MT3600BE) or `TR3000` (Cudy), LAN `192.168.69.1/24`, LuCI at **https://192.168.69.1**. Change the network defaults in [files/etc/board.d/99-local-settings](files/etc/board.d/99-local-settings) and the hostname in `files/devices/<device>/etc/board.d/97-hostname`. These board defaults apply only when OpenWrt generates missing configuration files; upgrades with saved settings preserve the existing hostname and LAN configuration.
 
@@ -34,7 +34,7 @@ Select the device with `ROUTERFW_DEVICE`; GL-MT3600BE is the default:
 | `cudy_tr3000-v1` | Cudy TR3000 v1, 128 MB flash |
 | `cudy_tr3000-256mb-v1` | Cudy TR3000 v1, 256 MB flash |
 
-The Cudy profiles use different NAND layouts. Match the flash capacity of the router; the images are not interchangeable. Both profiles are defined in the [locked OpenWrt sources](https://github.com/openwrt/openwrt/blob/64900e756efa667774214f9c6b17c113222e01f7/target/linux/mediatek/image/filogic.mk).
+The Cudy profiles use different NAND layouts. Match the flash capacity of the router; the images are not interchangeable. Both profiles are defined in the [locked OpenWrt sources](https://github.com/openwrt/openwrt/blob/9b2171e9c4934faed2e074f9075c26686b55b505/target/linux/mediatek/image/filogic.mk).
 
 ```sh
 export ROUTERFW_DEVICE=cudy_tr3000-v1  # Or cudy_tr3000-256mb-v1
@@ -71,10 +71,10 @@ cp artifacts/menuconfig.config configs/custom/menuconfig.config
 
 In PowerShell: `Copy-Item artifacts/menuconfig.config configs/custom/menuconfig.config`.
 
-Output: `artifacts/25.12.6/` for GL-MT3600BE, `artifacts/25.12.6-cudy_tr3000-v1/` or `artifacts/25.12.6-cudy_tr3000-256mb-v1/` for Cudy. Each device's directory is replaced after its successful build. The sysupgrade image is under:
+Output: `artifacts/25.12.7/` for GL-MT3600BE, `artifacts/25.12.7-cudy_tr3000-v1/` or `artifacts/25.12.7-cudy_tr3000-256mb-v1/` for Cudy. Each device's directory is replaced after its successful build. The sysupgrade image is under:
 
 ```text
-bin/targets/mediatek/filogic/openwrt-25.12.6-mediatek-filogic-glinet_gl-mt3600be-squashfs-sysupgrade.bin
+bin/targets/mediatek/filogic/openwrt-25.12.7-mediatek-filogic-glinet_gl-mt3600be-squashfs-sysupgrade.bin
 ```
 
 The output also contains APKs, configuration, build metadata, and `SHA256SUMS`. Sources, downloads, and ccache stay in the Docker volume `routerfw_work`; signing keys stay in `.keys/`. Docker uses `linux/amd64`, emulated on Apple Silicon.
@@ -224,7 +224,7 @@ Scripts from a new image also run after upgrades with saved settings. Use `files
 
 ## Kernel modules
 
-`kernel.vermagic_mode` defaults to `"official"`. The builder writes the release hash `f0a7348f9cb959e1bf4d0447669b031e` to the override file, and `100-vermagic-override.patch` copies it into the kernel build. The builder checks the kernel version before building and the hash before export. The firmware includes the official APK kmod repository. `CONFIG_KERNEL_KALLSYMS` remains disabled.
+`kernel.vermagic_mode` defaults to `"official"`. The builder writes the release hash `d8fec27422a1f85c9ef6749beff86102` to the override file, and `100-vermagic-override.patch` copies it into the kernel build. The builder checks the kernel version before building and the hash before export. The firmware includes the official APK kmod repository. `CONFIG_KERNEL_KALLSYMS` remains disabled.
 
 The backport changes WED, flowtable, and wireless interfaces. The forced hash does not restore their binary compatibility; affected modules need a matching build. Compatibility of unrelated official modules has not been verified. To calculate the hash from the kernel configuration instead, set `kernel.vermagic_mode` to `"native"`, then reset sources and rebuild.
 

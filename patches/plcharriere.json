@@ -2,7 +2,7 @@
   "repository": "https://github.com/plcharriere/gl-mt3600be-openwrt",
   "commit": "92b668321f968b3bfe3b6a1de23317fe0f3f52ad",
   "upstream_base": "89e69d9391d79e0bb72d567cf6360ad4967a6fc5",
-  "openwrt_commit": "64900e756efa667774214f9c6b17c113222e01f7",
+  "openwrt_commit": "9b2171e9c4934faed2e074f9075c26686b55b505",
   "patches": [
     {
       "source": "target/linux/generic/backport-6.18/707-v7.3-net-phylink-initialise-link_state-before-a-forced-major-config.patch",
@@ -500,8 +500,9 @@
     {
       "source": "package/kernel/mac80211/patches/subsys/900-wifi-cfg80211-fix-RTS-threshold-setting-for-single-r.patch",
       "sha256": "ad82ae54e0795012b3e5c413d37d4b9810dfa7a25733a5ebd2a8b5b500d26fc4",
-      "status": "ported",
-      "destination": "patches/openwrt/160-plcharriere-mac80211.patch"
+      "status": "present",
+      "destination": null,
+      "note": "Included in the locked backports 6.18.67 sources."
     },
     {
       "source": "package/kernel/mac80211/patches/subsys/903-mtk-mac80211-relax-the-DFS-restrictions-for-scanning.patch",
@@ -578,26 +579,30 @@
     {
       "source": "package/kernel/mac80211/patches/subsys/916-wifi-mac80211-drop-oversized-fragments-to-avoid-extr.patch",
       "sha256": "d6c972c1dc2968d145864d8080cd3ca81c73cdd128fe8ba2cb0bee80b12301c0",
-      "status": "ported",
-      "destination": "patches/openwrt/160-plcharriere-mac80211.patch"
+      "status": "present",
+      "destination": null,
+      "note": "Included in the locked backports 6.18.67 sources."
     },
     {
       "source": "package/kernel/mac80211/patches/subsys/917-wifi-mac80211-prevent-AP-VLAN-tx-from-other-interfac.patch",
       "sha256": "55265078ee749b2d546897d2a887eba4838e429d1941c2cde456dcdd5e59f5e5",
-      "status": "ported",
-      "destination": "patches/openwrt/160-plcharriere-mac80211.patch"
+      "status": "present",
+      "destination": null,
+      "note": "Included in the locked backports 6.18.67 sources."
     },
     {
       "source": "package/kernel/mac80211/patches/subsys/918-wifi-mac80211-count-only-matching-reservations-in-re.patch",
       "sha256": "8327182f9386377bf56f79e7a04928ed418fc11fff02e81f47630b90a8de3ff3",
-      "status": "ported",
-      "destination": "patches/openwrt/160-plcharriere-mac80211.patch"
+      "status": "present",
+      "destination": null,
+      "note": "Included in the locked backports 6.18.67 sources."
     },
     {
       "source": "package/kernel/mac80211/patches/subsys/919-wifi-mac80211-keep-paired-old-chanctx-alive.patch",
       "sha256": "31c02c3f187de78c60549e91f346662df66d84dffc2f4f438bc7dc0f3eef7347",
-      "status": "ported",
-      "destination": "patches/openwrt/160-plcharriere-mac80211.patch"
+      "status": "present",
+      "destination": null,
+      "note": "Included in the locked backports 6.18.67 sources."
     },
     {
       "source": "package/kernel/mac80211/patches/subsys/926-wifi-mac80211-resend-the-restart-delBA-once-the-stat.patch",

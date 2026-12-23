@@ -3,7 +3,7 @@ Subject: [PATCH] mediatek: integrate GL-MT3600BE network and board fixes
 Source: https://github.com/plcharriere/gl-mt3600be-openwrt/tree/92b668321f968b3bfe3b6a1de23317fe0f3f52ad
 Author: Paul-Louis Charriere and the authors credited in that tree.
 
-Adapt board defaults and userspace integration to OpenWrt 25.12.6.
+Adapt board defaults and userspace integration to OpenWrt 25.12.7.
 Keep the existing RTL8221B EEE workaround and local firmware settings.
 
 diff --git a/package/base-files/files/lib/functions/uci-defaults.sh b/package/base-files/files/lib/functions/uci-defaults.sh
@@ -134,17 +134,20 @@ diff --git a/package/network/config/netifd/files/usr/libexec/network/packet-stee
 diff --git a/package/network/config/wifi-scripts/files-ucode/lib/netifd/wireless/mac80211.sh b/package/network/config/wifi-scripts/files-ucode/lib/netifd/wireless/mac80211.sh
 --- a/package/network/config/wifi-scripts/files-ucode/lib/netifd/wireless/mac80211.sh
 +++ b/package/network/config/wifi-scripts/files-ucode/lib/netifd/wireless/mac80211.sh
-@@ -98,15 +98,23 @@
+@@ -98,18 +98,26 @@
  	else
  		config.txpower = 'auto';
  
 +	let radio = phy_suffix(config.radio, ' radio ');
 +
- 	log(`Configuring '${phy}' txantenna: ${config.txantenna}, rxantenna: ${config.rxantenna} distance: ${config.distance}`);
--	system(`iw phy ${phy} set antenna ${config.txantenna} ${config.rxantenna}`);
+ 	log(`Configuring '${phy}' distance: ${config.distance}`);
+ 	if (antenna_changed) {
+ 		log(`Setting antenna for '${phy}' txantenna: ${config.txantenna}, rxantenna: ${config.rxantenna}`);
+-		system(`iw phy ${phy} set antenna ${config.txantenna} ${config.rxantenna}`);
++		system(`iw phy ${phy} set antenna ${config.txantenna} ${config.rxantenna}${radio}`);
+ 	}
 -	system(`iw phy ${phy} set distance ${config.distance}`);
 -	system(`iw phy ${phy} set txpower ${config.txpower}`);
-+	system(`iw phy ${phy} set antenna ${config.txantenna} ${config.rxantenna}${radio}`);
 +	system(`iw phy ${phy} set distance ${config.distance}${radio}`);
 +	system(`iw phy ${phy} set txpower ${config.txpower}${radio}`);
  
