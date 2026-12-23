@@ -1,2 +1,0 @@
-https://github.com/miuirussia/forkop/releases/download/2.1.2-r25/luci-i18n-forkop-ru_2.1.2-r25_all.apk
-9a6c9b5c4b5fe5ecbf73e3db81d60d0a14fb3181c123077215196b28bc6ab61f
