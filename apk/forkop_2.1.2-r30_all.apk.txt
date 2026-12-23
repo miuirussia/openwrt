@@ -1,2 +1,0 @@
-https://github.com/miuirussia/forkop/releases/download/2.1.2-r30/forkop_2.1.2-r30_all.apk
-fe0893d07b6c6655a5c1c7f0570d2add1ad65d86b02b2180129765556e12d6ef
