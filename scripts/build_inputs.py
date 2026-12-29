@@ -28,20 +28,26 @@ def device_files(directory, device):
 
 def apk_descriptor(path):
     lines = path.read_text(encoding='utf-8-sig').splitlines()
-    if (len(lines) not in (2, 3) or
+    if (len(lines) not in (2, 3, 4) or
             not re.fullmatch(r'[A-Fa-f0-9]{64}|SKIP', lines[1].strip())):
         raise RuntimeError(f'{path.name}: expected a URL, SHA-256 or SKIP, '
-                           'and an optional third line of space-separated devices.')
+                           'optional space-separated devices, and optional final prerelease=true.')
     url, digest = (line.strip() for line in lines[:2])
     parsed = urllib.parse.urlsplit(url)
     if (parsed.scheme not in ('http', 'https') or not parsed.netloc or
             any(char.isspace() for char in url)):
         raise RuntimeError(f'{path.name}: expected an HTTP(S) URL.')
-    devices = lines[2].split() if len(lines) == 3 else []
+    metadata = [line.strip() for line in lines[2:]]
+    prerelease = bool(metadata and metadata[-1] == 'prerelease=true')
+    if prerelease:
+        metadata.pop()
+    if len(metadata) > 1:
+        raise RuntimeError(f'{path.name}: expected optional devices followed by prerelease=true.')
+    devices = metadata[0].split() if metadata else []
     unknown = set(devices) - set(DEVICES)
     if unknown:
         raise RuntimeError(f'{path.name}: unknown devices: ' + ', '.join(sorted(unknown)))
-    return url, digest, devices
+    return url, digest, devices, prerelease
 
 
 def apk_inputs(directory, device):

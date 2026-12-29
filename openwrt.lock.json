@@ -21,6 +21,7 @@
     {"name": "routing", "url": "https://git.openwrt.org/feed/routing.git", "commit": "bfe1c696846e6c5bf69df97d155f639879cf9729"},
     {"name": "telephony", "url": "https://git.openwrt.org/feed/telephony.git", "commit": "c58ec5a6703966dcccb53d0919698c8aba3a9ef5"},
     {"name": "video", "url": "https://github.com/openwrt/video.git", "commit": "094bf58da6682f895255a35a84349a79dab4bf95"},
-    {"name": "amneziawg", "url": "https://github.com/Slava-Shchipunov/awg-openwrt.git", "commit": "03b62269e2edc168504f057cffaafda11b25ed92"}
+    {"name": "amneziawg", "url": "https://github.com/Slava-Shchipunov/awg-openwrt.git", "commit": "03b62269e2edc168504f057cffaafda11b25ed92"},
+    {"name": "modem5g", "url": "https://github.com/fildunsky/luci-app-5gmodem.git", "commit": "f02f641c4af9bdcaad9c52a4e5649645389b9f97"}
   ]
 }

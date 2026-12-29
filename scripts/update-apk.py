@@ -42,9 +42,15 @@ class GitHub:
 
 def select_asset(name, assets):
     # Keep the package name, separator, architecture and variant; replace only the version.
+    targeted = re.fullmatch(
+        r'(.+?)-([0-9]{2}\.[0-9]{2})(?:\.[0-9]+)?-([a-z0-9_]+-[a-z0-9_-]+)\.apk', name)
     versioned = re.fullmatch(r'(.+?)([-_])([0-9][A-Za-z0-9.+~\-]*)(_.+)?\.apk', name)
     pattern = re.escape(name)
-    if versioned:
+    if targeted:
+        # Keep the firmware release series and target-subtarget; update its patch level.
+        package, series, target = targeted.groups()
+        pattern = re.escape(package + '-' + series) + r'(?:\.[0-9]+)?' + re.escape('-' + target + '.apk')
+    elif versioned:
         package, separator, _, suffix = versioned.groups()
         pattern = (re.escape(package + separator) + r'[0-9][A-Za-z0-9.+~\-]*'
                    + re.escape(suffix or '') + r'\.apk')
@@ -58,7 +64,27 @@ def select_asset(name, assets):
     return asset
 
 
-def resolve(url, github):
+def latest_release(repository, github, allow_prerelease=False):
+    if not allow_prerelease:
+        return github.get(f'{repository}/releases/latest')
+    newest = None
+    page = 1
+    while True:
+        releases = github.get(f'{repository}/releases?per_page=100&page={page}')
+        for release in releases:
+            if release.get('draft') or not release.get('published_at'):
+                continue
+            if newest is None or release['published_at'] > newest['published_at']:
+                newest = release
+        if len(releases) < 100:
+            break
+        page += 1
+    if newest is None:
+        raise RuntimeError('No published releases for: ' + repository)
+    return newest
+
+
+def resolve(url, github, allow_prerelease=False):
     parsed = urllib.parse.urlsplit(url)
     parts = [urllib.parse.unquote(part) for part in parsed.path.strip('/').split('/')]
     if parsed.scheme != 'https' or parsed.query or parsed.fragment:
@@ -68,8 +94,10 @@ def resolve(url, github):
         owner, repo, _, _, tag, name = parts
         repository = f'{owner}/{repo}'
         # Named rolling releases such as continuous can be marked as prereleases.
-        endpoint = 'latest' if re.search(r'\d', tag) else 'tags/' + urllib.parse.quote(tag, safe='')
-        release = github.get(f'{repository}/releases/{endpoint}')
+        if re.search(r'\d', tag):
+            release = latest_release(repository, github, allow_prerelease)
+        else:
+            release = github.get(f'{repository}/releases/tags/' + urllib.parse.quote(tag, safe=''))
         asset = select_asset(name, release['assets'])
         return asset['name'], asset['browser_download_url']
     if parsed.netloc == 'raw.githubusercontent.com' and len(parts) >= 4:
@@ -227,9 +255,9 @@ def update(directory, check=False, configs=None):
         if descriptor.is_symlink() or not descriptor.is_file():
             raise RuntimeError('Expected a regular descriptor: ' + str(descriptor))
         content = descriptor.read_text(encoding='utf-8-sig')
-        url, old_digest, devices = apk_descriptor(descriptor)
+        url, old_digest, devices, prerelease = apk_descriptor(descriptor)
         print('Checking ' + descriptor.name, flush=True)
-        name, latest_url = resolve(url, github)
+        name, latest_url = resolve(url, github, allow_prerelease=prerelease)
         target = descriptor.with_name(name + '.txt')
         if target in targets or (target != descriptor and (target.exists() or target.is_symlink())):
             raise RuntimeError('Conflicting APK descriptor: ' + target.name)
@@ -245,8 +273,7 @@ def update(directory, check=False, configs=None):
                 and target == descriptor and digest == old_digest.lower()):
             latest_url = url
         updated = f'{latest_url}\n{digest}\n'
-        if len(content.splitlines()) == 3:
-            updated += content.splitlines()[2] + '\n'
+        updated += ''.join(line + '\n' for line in content.splitlines()[2:])
         if target != descriptor or content != updated:
             changes.append((descriptor, target, updated))
             print(f'Update: {descriptor.name} -> {target.name} (SHA-256 {digest})', flush=True)

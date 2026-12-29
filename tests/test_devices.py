@@ -80,6 +80,23 @@ class DeviceProfiles(unittest.TestCase):
                 self.assertEqual(len(list(destination.iterdir())),
                                  3 if device == builder.DEFAULT_DEVICE else 1)
 
+    def test_builder_accepts_prerelease_policy_without_changing_device_selection(self):
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            (root / 'apk').mkdir()
+            descriptor = root / 'apk/example.apk.txt'
+            for selector in ['', builder.DEFAULT_DEVICE + '\n']:
+                descriptor.write_text('https://example.com/package.apk\nSKIP\n' + selector +
+                                      'prerelease=true\n')
+                for device in builder.DEVICES:
+                    with (self.subTest(selector=selector, device=device),
+                          patch.object(builder, 'INPUT', root),
+                          patch.object(builder.urllib.request, 'urlopen',
+                                       return_value=io.BytesIO(b'package')) as download):
+                        builder.install_apk_packages(root / device, device)
+                    self.assertEqual(download.call_count,
+                                     1 if not selector or device == builder.DEFAULT_DEVICE else 0)
+
     def test_file_and_package_layers_override_common_and_isolate_devices(self):
         with tempfile.TemporaryDirectory() as directory:
             root = Path(directory)

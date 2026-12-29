@@ -142,7 +142,7 @@ def install_apk_packages(destination, device=DEFAULT_DEVICE):
             fail('Conflicting APK inputs for: ' + name)
         names.add(name)
         if descriptor:
-            url, digest, _ = descriptor
+            url, digest, _, _ = descriptor
             with urllib.request.urlopen(url, timeout=60) as response:
                 data = response.read()
             if digest != 'SKIP' and sha(data) != digest.lower():

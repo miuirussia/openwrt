@@ -1,0 +1,2 @@
+https://github.com/fildunsky/lpac-build/releases/download/v2.3.0-r4/lpac-25.12.5-mediatek-filogic.apk
+56ecd20b8628b7be61061605f03bc97e1547d8b9b0f17ad06e91370670370e3d

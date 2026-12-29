@@ -44,6 +44,21 @@ class Discovery(unittest.TestCase):
             with self.subTest(names=names), self.assertRaisesRegex(RuntimeError, 'expected one matching'):
                 updater.select_asset('example-1.0.apk', [{'name': name} for name in names])
 
+    def test_release_target_filenames_keep_target_and_subtarget(self):
+        targets = ['armsr-armv7', 'armsr-armv8', 'mediatek-filogic', 'x86-64']
+        for release in ['25.12.5', '25.12.6']:
+            assets = [{'name': f'lpac-{release}-{target}.apk'} for target in targets]
+            with self.subTest(release=release):
+                self.assertEqual(updater.select_asset(
+                    'lpac-25.12.5-mediatek-filogic.apk', assets)['name'],
+                    f'lpac-{release}-mediatek-filogic.apk')
+
+        for incompatible in ['lpac-25.12.6-armsr-armv8.apk', 'lpac-26.10.0-mediatek-filogic.apk']:
+            with self.subTest(incompatible=incompatible), self.assertRaisesRegex(
+                    RuntimeError, 'expected one matching'):
+                updater.select_asset('lpac-25.12.5-mediatek-filogic.apk',
+                                     [{'name': incompatible}])
+
     def test_release_discovery_handles_stable_and_rolling_releases(self):
         for tag, endpoint in [('v1.0', 'latest'), ('continuous', 'tags/continuous'),
                               ('nightly', 'tags/nightly')]:
@@ -55,6 +70,40 @@ class Discovery(unittest.TestCase):
                     f'https://github.com/owner/repo/releases/download/{tag}/example-1.0.apk', github)
                 github.get.assert_called_once_with('owner/repo/releases/' + endpoint)
                 self.assertEqual(result, ('example-2.0.apk', 'https://example.com/new.apk'))
+
+    def test_prereleases_are_opt_in_for_any_repository_and_ordered_by_publication(self):
+        def release(date, version, **options):
+            return dict(published_at=date, draft=False, assets=[{
+                'name': f'example-{version}.apk',
+                'browser_download_url': f'https://example.com/{version}.apk'}], **options)
+
+        stable = release('2026-12-20T10:00:00Z', '2.0', prerelease=False)
+        beta = release('2026-12-21T10:00:00Z', '3.0-beta.1', prerelease=True)
+        draft = dict(beta, draft=True, published_at='2026-12-22T10:00:00Z')
+        for candidates, expected in [([draft, stable, beta], '3.0-beta.1'),
+                                     ([beta, dict(stable, published_at='2026-12-23T10:00:00Z')], '2.0')]:
+            github = Mock()
+            github.get.return_value = candidates
+            result = updater.resolve(
+                'https://github.com/any/project/releases/download/v1/example-1.0.apk',
+                github, allow_prerelease=True)
+            self.assertEqual(result, (f'example-{expected}.apk', f'https://example.com/{expected}.apk'))
+            github.get.assert_called_once_with('any/project/releases?per_page=100&page=1')
+
+    def test_prerelease_discovery_checks_all_pages_and_rejects_empty_results(self):
+        github = Mock()
+        github.get.side_effect = [[{'draft': True}] * 100, [{
+            'draft': False, 'published_at': '2026-12-21T10:00:00Z', 'assets': [{
+                'name': 'example-2.0-beta.1.apk', 'browser_download_url': 'https://example.com/beta.apk'}]}]]
+        url = 'https://github.com/owner/repo/releases/download/v1/example-1.0.apk'
+        self.assertEqual(updater.resolve(url, github, allow_prerelease=True),
+                         ('example-2.0-beta.1.apk', 'https://example.com/beta.apk'))
+        self.assertEqual(github.get.call_args_list[-1].args,
+                         ('owner/repo/releases?per_page=100&page=2',))
+        github.get.side_effect = None
+        github.get.return_value = [{'draft': True}, {'published_at': None}]
+        with self.assertRaisesRegex(RuntimeError, 'No published releases'):
+            updater.resolve(url, github, allow_prerelease=True)
 
     def test_raw_discovery_pins_commit_and_keeps_openwrt_directory(self):
         github = Mock()
@@ -300,7 +349,7 @@ class Updates(unittest.TestCase):
         self.descriptor.write_text(self.original)
         self.new_url = self.url.replace('v1/', 'v2/').replace('1.0.apk', '2.0.apk')
         self.resolver = patch.object(updater, 'resolve', return_value=('example-2.0.apk', self.new_url))
-        self.resolver.start()
+        self.resolve = self.resolver.start()
         self.addCleanup(self.resolver.stop)
         self.digest = '1' * 64
         self.hasher = patch.object(updater, 'checksum', return_value=self.digest)
@@ -332,6 +381,26 @@ class Updates(unittest.TestCase):
         self.assertTrue(updater.update(self.directory, check=True))
         self.assertEqual(self.descriptor.read_text(), self.original)
         self.assertFalse((self.directory / 'example-2.0.apk.txt').exists())
+
+    def test_prerelease_marker_survives_rename_with_or_without_device_selector(self):
+        for selector in ['', 'glinet_gl-mt3600be\n']:
+            with self.subTest(selector=selector):
+                self.descriptor.write_text(self.original + selector + 'prerelease=true\n')
+                self.assertTrue(updater.update(self.directory))
+                target = self.directory / 'example-2.0.apk.txt'
+                self.assertEqual(target.read_text(),
+                                 self.new_url + '\n' + self.digest + '\n' + selector + 'prerelease=true\n')
+                self.assertTrue(self.resolve.call_args.kwargs['allow_prerelease'])
+                target.unlink()
+
+    def test_unknown_update_policy_fails_before_download_or_writes(self):
+        for marker in ['prerelease=treu', 'prerelease=true\nprerelease=true']:
+            content = self.original + marker + '\n'
+            self.descriptor.write_text(content)
+            with self.subTest(marker=marker), self.assertRaises(RuntimeError):
+                updater.update(self.directory)
+            self.assertEqual(self.descriptor.read_text(), content)
+        self.resolve.assert_not_called()
 
     def test_preserves_device_selector_and_checks_only_selected_configs(self):
         selector = 'glinet_gl-mt3600be'
