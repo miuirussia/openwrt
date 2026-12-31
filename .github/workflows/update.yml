@@ -1,4 +1,4 @@
-name: Update APK packages
+name: Update packages and feeds
 
 on:
   schedule:
@@ -8,20 +8,26 @@ on:
     paths:
       - update.sh
       - scripts/update-apk.py
+      - scripts/update_feeds.py
       - tests/test_update_apk.py
+      - tests/test_update_feeds.py
+      - openwrt.lock.json
       - .github/workflows/update.yml
   pull_request:
     paths:
       - update.sh
       - scripts/update-apk.py
+      - scripts/update_feeds.py
       - tests/test_update_apk.py
+      - tests/test_update_feeds.py
+      - openwrt.lock.json
       - .github/workflows/update.yml
 
 permissions:
   contents: read
 
 concurrency:
-  group: update-apk-${{ github.ref }}
+  group: update-${{ github.ref }}
   cancel-in-progress: false
 
 jobs:
@@ -35,6 +41,7 @@ jobs:
         run: |
           bash -n update.sh
           python3 -m unittest discover -s tests -p test_update_apk.py
+          python3 -m unittest discover -s tests -p test_update_feeds.py
 
   update:
     if: github.event_name == 'schedule' || github.event_name == 'workflow_dispatch'
@@ -46,7 +53,7 @@ jobs:
       actions: write
     steps:
       - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
-      - name: Update APK descriptors and check dependencies
+      - name: Update APK descriptors and feed tags
         env:
           GH_TOKEN: ${{ github.token }}
         run: ./update.sh
@@ -56,14 +63,14 @@ jobs:
           GH_REPO: ${{ github.repository }}
           UPDATE_BRANCH: ${{ github.ref_name }}
         run: |
-          git add -- apk/
+          git add -- apk/ openwrt.lock.json
           if git diff --cached --quiet; then
-            echo 'All APK packages are up to date.' >> "$GITHUB_STEP_SUMMARY"
+            echo 'All APK packages and feeds are up to date.' >> "$GITHUB_STEP_SUMMARY"
             exit 0
           fi
           git config user.name 'github-actions[bot]'
           git config user.email '41898282+github-actions[bot]@users.noreply.github.com'
-          git commit -m 'chore: update APK packages'
+          git commit -m 'chore: update packages and feeds'
           git push origin "HEAD:refs/heads/$UPDATE_BRANCH"
           # Pushes with GITHUB_TOKEN do not trigger the build workflow.
           gh workflow run build.yml --ref "$UPDATE_BRANCH"

@@ -577,18 +577,21 @@ class Updates(unittest.TestCase):
     def test_check_exit_codes(self):
         for changed, expected in [(False, 0), (True, 1)]:
             with (patch.object(updater, 'update', return_value=changed) as update,
+                  patch.object(updater, 'plan_feed_updates', return_value=None),
                   patch.object(updater.sys, 'argv', ['update-apk.py', '--check', str(self.directory)])):
                 self.assertEqual(updater.main(), expected)
                 update.assert_called_once_with(self.directory, check=True, configs=None)
 
     def test_dependency_error_exit_code(self):
         with (patch.object(updater, 'update', side_effect=RuntimeError('missing dependency')),
+              patch.object(updater, 'plan_feed_updates', return_value=None),
               patch.object(updater.sys, 'argv', ['update-apk.py', '--check', str(self.directory)])):
             self.assertEqual(updater.main(), 2)
 
     def test_launcher_works_outside_repository_and_returns_error_status(self):
         self.descriptor.write_text('https://example.com/example.apk\nSKIP\n')
-        result = subprocess.run(['bash', str(ROOT / 'update.sh'), '--check', str(self.directory)],
+        result = subprocess.run(['bash', str(ROOT / 'update.sh'), '--apk-only', '--check',
+                                 str(self.directory)],
                                 cwd=self.directory, text=True, capture_output=True)
         self.assertEqual(result.returncode, 2, result.stdout + result.stderr)
         self.assertIn('Unsupported APK source', result.stderr)

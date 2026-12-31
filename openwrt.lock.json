@@ -16,12 +16,50 @@
     "sha256": "976dec87cf4324356f4351a4cff37b1f7dde6055e4506c4234ee7cab0df8d1cd"
   },
   "feeds": [
-    {"name": "packages", "url": "https://git.openwrt.org/feed/packages.git", "commit": "68f46d5b72031fee03fb43cce1ec09899c4e7dc2"},
-    {"name": "luci", "url": "https://git.openwrt.org/project/luci.git", "commit": "4574ce50db23612dffab7edd4ea2c3ac4bdc72c6"},
-    {"name": "routing", "url": "https://git.openwrt.org/feed/routing.git", "commit": "bfe1c696846e6c5bf69df97d155f639879cf9729"},
-    {"name": "telephony", "url": "https://git.openwrt.org/feed/telephony.git", "commit": "c58ec5a6703966dcccb53d0919698c8aba3a9ef5"},
-    {"name": "video", "url": "https://github.com/openwrt/video.git", "commit": "094bf58da6682f895255a35a84349a79dab4bf95"},
-    {"name": "amneziawg", "url": "https://github.com/Slava-Shchipunov/awg-openwrt.git", "commit": "03b62269e2edc168504f057cffaafda11b25ed92"},
-    {"name": "modem5g", "url": "https://github.com/fildunsky/luci-app-5gmodem.git", "commit": "f02f641c4af9bdcaad9c52a4e5649645389b9f97"}
+    {
+      "name": "packages",
+      "url": "https://git.openwrt.org/feed/packages.git",
+      "commit": "68f46d5b72031fee03fb43cce1ec09899c4e7dc2"
+    },
+    {
+      "name": "luci",
+      "url": "https://git.openwrt.org/project/luci.git",
+      "commit": "4574ce50db23612dffab7edd4ea2c3ac4bdc72c6"
+    },
+    {
+      "name": "routing",
+      "url": "https://git.openwrt.org/feed/routing.git",
+      "commit": "bfe1c696846e6c5bf69df97d155f639879cf9729"
+    },
+    {
+      "name": "telephony",
+      "url": "https://git.openwrt.org/feed/telephony.git",
+      "commit": "c58ec5a6703966dcccb53d0919698c8aba3a9ef5"
+    },
+    {
+      "name": "video",
+      "url": "https://github.com/openwrt/video.git",
+      "commit": "094bf58da6682f895255a35a84349a79dab4bf95"
+    },
+    {
+      "name": "amneziawg",
+      "url": "https://github.com/Slava-Shchipunov/awg-openwrt.git",
+      "commit": "7125b719f73e34e45432a6c4fa34f28eec35a05c",
+      "tag": "v25.12.7",
+      "update": {
+        "strategy": "tag",
+        "tag": "v{release}"
+      }
+    },
+    {
+      "name": "modem5g",
+      "url": "https://github.com/fildunsky/luci-app-5gmodem.git",
+      "commit": "453d1b94608c53d4ec9aec85825c1c9fd5b01f24",
+      "tag": "v4.3.2",
+      "update": {
+        "strategy": "latest-tag",
+        "pattern": "v*"
+      }
+    }
   ]
 }

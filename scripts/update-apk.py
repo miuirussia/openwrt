@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Update GitHub APK descriptors after checking dependencies against the build config."""
+"""Update GitHub APK descriptors and third-party feed tags."""
 import argparse
 import hashlib
 import json
@@ -17,6 +17,7 @@ import urllib.request
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 from build_inputs import (DEFAULT_DEVICE, DEVICES, apk_descriptor, config_fragments,
                           input_layers)
+from update_feeds import plan_updates as plan_feed_updates
 
 ROOT = Path(__file__).resolve().parent.parent
 APK_NAME = r'[A-Za-z0-9][A-Za-z0-9._+~\-]*\.apk'
@@ -325,9 +326,24 @@ def main():
                         help='APK descriptor directory (default: repository apk/).')
     parser.add_argument('--configs', type=Path,
                         help='Build configuration directory (default: repository configs/).')
+    scope = parser.add_mutually_exclusive_group()
+    scope.add_argument('--apk-only', action='store_true', help='Only update APK descriptors.')
+    scope.add_argument('--feeds-only', action='store_true', help='Only update third-party feeds.')
+    parser.add_argument('--lock', type=Path, default=ROOT / 'openwrt.lock.json',
+                        help='Feed lock file (default: repository openwrt.lock.json).')
     args = parser.parse_args()
     try:
-        changed = update(args.directory, check=args.check, configs=args.configs)
+        feed_content = None if args.apk_only else plan_feed_updates(args.lock)
+        changed = False if args.feeds_only else update(
+            args.directory, check=args.check, configs=args.configs)
+        if not args.apk_only:
+            if feed_content is not None:
+                if not args.check:
+                    args.lock.write_text(feed_content, encoding='utf-8')
+                print('Feed lock ' + ('would be updated.' if args.check else 'updated.'), flush=True)
+                changed = True
+            else:
+                print('Feeds are up to date.', flush=True)
     except (RuntimeError, OSError, ValueError, KeyError) as error:
         print('Error: ' + str(error), file=sys.stderr)
         return 2
