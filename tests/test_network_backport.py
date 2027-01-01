@@ -15,6 +15,8 @@ spec.loader.exec_module(builder)
 
 class RSSPacketSteering(unittest.TestCase):
     def test_cpu_masks_disable_rps_for_rss(self):
+        if builder.load_lock()['target'] != 'mediatek/filogic':
+            self.skipTest('Requires the MediaTek packet steering backport.')
         ucode = shutil.which('ucode')
         if not ucode:
             host_ucode = builder.SOURCE / 'staging_dir/host/bin/ucode'
@@ -43,7 +45,7 @@ class IWRadioArguments(unittest.TestCase):
 
         # Compile the actual patched handlers. The iw patch retains complete
         # functions as context so this check needs no downloaded package tree.
-        outer = (ROOT / 'patches/openwrt/180-plcharriere-iw.patch').read_text()
+        outer = (ROOT / 'patches/targets/mediatek/filogic/openwrt/180-plcharriere-iw.patch').read_text()
         inner = ''.join(line[1:] for line in outer.splitlines(True)
                         if line.startswith('+') and not line.startswith('+++'))
         source = ''.join(line[1:] for line in inner.splitlines(True)
@@ -136,7 +138,7 @@ int main(int argc, char **argv) {
 
 class BoardDefaults(unittest.TestCase):
     def test_uci_failures_leave_defaults_for_retry(self):
-        patch = (ROOT / 'patches/openwrt/200-plcharriere-board-integration.patch').read_text()
+        patch = (ROOT / 'patches/targets/mediatek/filogic/openwrt/200-plcharriere-board-integration.patch').read_text()
         stubs = r'''
 board_name() { echo glinet,gl-mt3600be; }
 config_load() { :; }

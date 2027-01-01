@@ -15,7 +15,7 @@ import urllib.parse
 import urllib.request
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
-from build_inputs import (DEFAULT_DEVICE, DEVICES, apk_descriptor, config_fragments,
+from build_inputs import (DEFAULT_DEVICE, DEVICES, DEVICE_TARGETS, apk_descriptor, config_fragments, device_lock,
                           input_layers, reference_bytes)
 from update_feeds import plan_updates as plan_feed_updates
 
@@ -159,8 +159,8 @@ def configured_packages(directory, device=DEFAULT_DEVICE):
     return {name for name, value in settings.items() if value in ('y', 'm')}
 
 
-def repository_packages():
-    lock = json.loads((ROOT / 'openwrt.lock.json').read_text())
+def repository_packages(device=DEFAULT_DEVICE):
+    lock = device_lock(json.loads((ROOT / 'openwrt.lock.json').read_text()), device)
     reference = lock['reference']
     metadata = json.loads(reference_bytes(ROOT, reference))
     if metadata['version_number'] != lock['release'] or metadata['target'] != lock['target']:
@@ -199,7 +199,7 @@ def check_dependencies(packages, configs, device=DEFAULT_DEVICE):
                 for dependency in info.get('depends', []) if not dependency.startswith('!')}
     if required - available and selected:
         # Only configured packages may supply virtual dependencies from release indexes.
-        for info in repository_packages():
+        for info in repository_packages(device):
             provides = {dependency_name(provided) for provided in info.get('provides', [])}
             # ABI-versioned APKs provide both their Kconfig name and <name>-any.
             names = {info['name']}
@@ -239,6 +239,20 @@ def update(directory, check=False, configs=None):
     if not directory.is_dir() or directory.is_symlink():
         raise RuntimeError('APK directory must be a regular directory: ' + str(directory))
     layers = [directory]
+    target_root = directory / 'targets'
+    if target_root.exists() or target_root.is_symlink():
+        if not target_root.is_dir() or target_root.is_symlink():
+            raise RuntimeError('Invalid APK target directory: ' + str(target_root))
+        targets = set(DEVICE_TARGETS.values())
+        platforms = {target.split('/')[0] for target in targets}
+        for platform in sorted(target_root.iterdir()):
+            if platform.name not in platforms or not platform.is_dir() or platform.is_symlink():
+                raise RuntimeError('Invalid APK target directory: ' + str(platform))
+            for layer in sorted(platform.iterdir()):
+                if (platform.name + '/' + layer.name not in targets or
+                        not layer.is_dir() or layer.is_symlink()):
+                    raise RuntimeError('Invalid APK target directory: ' + str(layer))
+                layers.append(layer)
     for layer in sorted((directory / 'devices').glob('*')):
         if layer.name not in DEVICES or not layer.is_dir() or layer.is_symlink():
             raise RuntimeError('Invalid APK device directory: ' + str(layer))

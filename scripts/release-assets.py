@@ -18,8 +18,9 @@ def package(destination):
     if json.loads((source / 'openwrt.lock.json').read_text()) != lock:
         raise RuntimeError('Exported build does not match the current lock.')
     target = source / 'bin/targets' / lock['target']
-    images = sorted(target.glob(f'*{lock["device"]}*.bin'))
-    if not any(p.name.endswith('-sysupgrade.bin') for p in images):
+    images = sorted(p for p in target.glob(f'*-{lock["device"]}-*')
+                    if p.is_file() and p.suffix in ('.bin', '.itb'))
+    if not any(p.name.endswith(('-sysupgrade.bin', '-sysupgrade.itb')) for p in images):
         raise RuntimeError(lock['device'] + ' sysupgrade image is missing.')
     destination.mkdir(parents=True, exist_ok=True)
     if any(destination.iterdir()):

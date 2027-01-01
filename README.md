@@ -1,6 +1,6 @@
-# OpenWrt for GL-MT3600BE and Cudy TR3000
+# OpenWrt for GL-MT3600BE, Cudy TR3000, and XR1710G
 
-[OpenWrt SNAPSHOT r39969-26971fcf87](https://downloads.openwrt.org/snapshots/targets/mediatek/filogic/), Linux 6.18.71, target `mediatek/filogic`.
+[OpenWrt SNAPSHOT r39969-26971fcf87](https://downloads.openwrt.org/snapshots/targets/mediatek/filogic/), Linux 6.18.71.
 
 Includes LuCI with HTTPS and Russian translations, Outline, Forkop, WireGuard, AmneziaWG, iPhone USB tethering, modem and eSIM support, temperature monitoring, and zram swap. GL-MT3600BE also has fan control.
 
@@ -8,7 +8,7 @@ Fresh install defaults:
 
 | Setting | Value |
 | --- | --- |
-| Hostname | `Beryl7` (GL-MT3600BE), `TR3000` (Cudy) |
+| Hostname | `Beryl7` (GL-MT3600BE), `TR3000` (Cudy), `XR1710G` (Gemtek) |
 | LAN | `192.168.69.1/24` |
 | LuCI | **https://192.168.69.1** |
 | Wi-Fi country | RU; Wi-Fi starts disabled |
@@ -44,6 +44,7 @@ GL-MT3600BE is the default. Set `ROUTERFW_DEVICE` to select another device:
 | `glinet_gl-mt3600be` | GL.iNet GL-MT3600BE |
 | `cudy_tr3000-v1` | Cudy TR3000 v1, 128 MB flash |
 | `cudy_tr3000-256mb-v1` | Cudy TR3000 v1, 256 MB flash |
+| `gemtek_xr1710g-ubi` | Gemtek / Brightspeed XR1710G, UBI |
 
 The Cudy images use different flash layouts. Choose the profile matching the router's flash capacity.
 
@@ -90,6 +91,7 @@ Build output:
 - GL-MT3600BE: `artifacts/SNAPSHOT/`
 - Cudy 128 MB: `artifacts/SNAPSHOT-cudy_tr3000-v1/`
 - Cudy 256 MB: `artifacts/SNAPSHOT-cudy_tr3000-256mb-v1/`
+- XR1710G: `artifacts/SNAPSHOT-gemtek_xr1710g-ubi/`
 
 Each successful build replaces that device's output directory. It contains firmware, APKs, configuration, and `SHA256SUMS`. The GL-MT3600BE sysupgrade image is at:
 
@@ -101,7 +103,7 @@ bin/targets/mediatek/filogic/openwrt-mediatek-filogic-glinet_gl-mt3600be-squashf
 
 | Path | Edit to change |
 | --- | --- |
-| `configs/device/*.config` | Target and image settings |
+| `configs/device/*.config` | Common image and build settings |
 | `configs/packages/*.config` | Included packages |
 | `configs/devices/<device>/*.config` | Device settings |
 | `configs/custom/*.config` | Local overrides or saved menuconfig selections |
@@ -227,7 +229,7 @@ Use kernel modules from the same firmware build. Compatibility with official Ope
 
 ## GitHub Actions
 
-[build.yml](.github/workflows/build.yml) builds all three profiles on pushes to `main`, `v*` tags, and manual runs. Firmware, packages, and checksums are published as prereleases:
+[build.yml](.github/workflows/build.yml) builds all four profiles on pushes to `main`, `v*` tags, and manual runs. Firmware, packages, and checksums are published as prereleases:
 
 - `main` updates the rolling `prerelease` release.
 - `v*` tags create separate releases.

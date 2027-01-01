@@ -26,7 +26,7 @@ class LockValidation(unittest.TestCase):
         with tempfile.TemporaryDirectory() as directory:
             root = Path(directory)
             (root / 'openwrt.lock.json').write_text(json.dumps(lock))
-            with patch.object(builder, 'INPUT', root):
+            with patch.object(builder, 'INPUT', root), patch.dict('os.environ', ROUTERFW_DEVICE=''):
                 with self.assertRaises(RuntimeError):
                     builder.load_lock()
 
@@ -115,7 +115,7 @@ all:
 
 class ArtifactExport(unittest.TestCase):
     def setUp(self):
-        self.lock = builder.load_lock()
+        self.lock = json.loads((ROOT / 'openwrt.lock.json').read_text())
         directory = tempfile.TemporaryDirectory()
         self.addCleanup(directory.cleanup)
         self.root = Path(directory.name)
@@ -170,13 +170,19 @@ class ArtifactExport(unittest.TestCase):
         exports = []
         for device in (*builder.DEVICES[1:], builder.DEFAULT_DEVICE):
             with self.subTest(device=device):
-                self.lock['device'] = device
-                image = f'openwrt-{device}-squashfs-sysupgrade.bin'
-                (self.target / image).write_bytes(device.encode())
-                builder.export_artifacts(self.lock)
-                exported = builder.export_directory(self.lock)
+                lock = builder.device_lock(self.lock, device)
+                target = self.source / 'bin/targets' / lock['target']
+                target.mkdir(parents=True, exist_ok=True)
+                kernel = self.source / 'build_dir/target-test' / ('linux-' + lock['target'].replace('/', '_')) / ('linux-' + lock['kernel']['version'])
+                kernel.mkdir(parents=True, exist_ok=True)
+                (kernel / '.vermagic').write_text(lock['kernel']['vermagic'] + '\n')
+                extension = 'itb' if device == 'gemtek_xr1710g-ubi' else 'bin'
+                image = f'openwrt-{device}-squashfs-sysupgrade.{extension}'
+                (target / image).write_bytes(device.encode())
+                builder.export_artifacts(lock)
+                exported = builder.export_directory(lock)
                 self.assertEqual(json.loads((exported / 'openwrt.lock.json').read_text())['device'], device)
-                exports.append(exported / 'bin/targets' / self.lock['target'] / image)
+                exports.append(exported / 'bin/targets' / lock['target'] / image)
                 self.assertTrue(all(path.is_file() for path in exports))
 
     def test_exports_prebuilt_apks_and_records_original_checksums(self):

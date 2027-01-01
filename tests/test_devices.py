@@ -16,17 +16,35 @@ spec.loader.exec_module(builder)
 
 
 class DeviceProfiles(unittest.TestCase):
+    def test_exported_lock_can_resolve_every_device_without_losing_metadata(self):
+        original = json.loads((ROOT / 'openwrt.lock.json').read_text())
+        snapshot = json.dumps(original, sort_keys=True)
+        for first in builder.DEVICES:
+            exported = json.loads(json.dumps(builder.device_lock(original, first)))
+            for device in builder.DEVICES:
+                with self.subTest(exported=first, selected=device):
+                    resolved = builder.device_lock(exported, device)
+                    expected = builder.device_lock(original, device)
+                    for field in ('target', 'device', 'kernel', 'reference'):
+                        self.assertEqual(resolved[field], expected[field])
+                    self.assertEqual(builder.device_lock(resolved, device), resolved)
+        self.assertEqual(json.dumps(original, sort_keys=True), snapshot)
+
     def test_supported_profiles_select_exactly_one_device(self):
         for device in builder.DEVICES:
             with self.subTest(device=device), patch.dict(os.environ, ROUTERFW_DEVICE=device):
                 lock = builder.load_lock()
                 self.assertEqual(lock['device'], device)
-                self.assertEqual(lock['target'], 'mediatek/filogic')
+                target = 'airoha/an7581' if device == 'gemtek_xr1710g-ubi' else 'mediatek/filogic'
+                self.assertEqual(lock['target'], target)
                 settings = builder.requested_config()
                 selected = [key for key, value in settings.items()
-                            if key.startswith('CONFIG_TARGET_mediatek_filogic_DEVICE_')
+                            if key.startswith('CONFIG_TARGET_') and '_DEVICE_' in key
                             and value == 'y']
-                self.assertEqual(selected, ['CONFIG_TARGET_mediatek_filogic_DEVICE_' + device])
+                self.assertEqual(selected, ['CONFIG_TARGET_' + target.replace('/', '_') + '_DEVICE_' + device])
+                self.assertEqual(settings['CONFIG_TARGET_' + target.replace('/', '_')], 'y')
+                other = 'mediatek' if target.startswith('airoha/') else 'airoha'
+                self.assertNotEqual(settings.get('CONFIG_TARGET_' + other), 'y')
                 self.assertEqual(settings['CONFIG_PACKAGE_kmod-hwmon-pwmfan'],
                                  'y' if device == builder.DEFAULT_DEVICE else 'n')
                 self.assertEqual(settings['CONFIG_PACKAGE_kmod-amneziawg'], 'y')
@@ -36,7 +54,7 @@ class DeviceProfiles(unittest.TestCase):
             self.assertEqual(builder.load_lock()['device'], builder.DEFAULT_DEVICE)
         for device in ('cudy_tr3000', '../cudy_tr3000-v1', 'unsupported'):
             with self.subTest(device=device), patch.dict(os.environ, ROUTERFW_DEVICE=device):
-                with self.assertRaisesRegex(RuntimeError, 'Supported mediatek/filogic devices'):
+                with self.assertRaisesRegex(RuntimeError, 'Supported devices'):
                     builder.load_lock()
 
     def test_switching_device_requires_reset_before_reusing_sources(self):
@@ -44,21 +62,51 @@ class DeviceProfiles(unittest.TestCase):
             stamp = Path(directory) / 'stamp.json'
             stamp.write_text(json.dumps({'inputs': builder.source_inputs(),
                                          'device': builder.DEFAULT_DEVICE}))
-            lock = builder.load_lock()
-            lock['device'] = 'cudy_tr3000-v1'
+            lock = builder.device_lock(json.loads((ROOT / 'openwrt.lock.json').read_text()),
+                                       'cudy_tr3000-v1')
             with patch.object(builder, 'STAMP', stamp), patch.object(builder, 'repo_state') as state:
                 with self.assertRaisesRegex(RuntimeError, 'Selected device changed.*reset-sources'):
                     builder.prepare(lock)
                 state.assert_not_called()
 
     def test_custom_config_cannot_enable_another_device(self):
-        lock = builder.load_lock()
-        lock['device'] = 'cudy_tr3000-v1'
+        lock = builder.device_lock(json.loads((ROOT / 'openwrt.lock.json').read_text()),
+                                   'cudy_tr3000-v1')
         settings = builder.requested_config(lock['device'])
         settings['CONFIG_TARGET_mediatek_filogic_DEVICE_glinet_gl-mt3600be'] = 'y'
         with patch.object(builder, 'requested_config', return_value=settings):
             with self.assertRaisesRegex(RuntimeError, 'Select exactly one device'):
                 builder.configure(lock)
+
+    def test_custom_config_cannot_enable_a_device_on_another_target(self):
+        lock = builder.device_lock(json.loads((ROOT / 'openwrt.lock.json').read_text()),
+                                   'gemtek_xr1710g-ubi')
+        settings = builder.requested_config(lock['device'])
+        settings['CONFIG_TARGET_mediatek_filogic_DEVICE_glinet_gl-mt3600be'] = 'y'
+        with patch.object(builder, 'requested_config', return_value=settings):
+            with self.assertRaisesRegex(RuntimeError, 'Select exactly one device'):
+                builder.configure(lock)
+
+    def test_target_layers_do_not_leak_patches_or_repositories(self):
+        for device in builder.DEVICES:
+            with self.subTest(device=device):
+                lock = builder.device_lock(json.loads((ROOT / 'openwrt.lock.json').read_text()), device)
+                files = builder.device_files(ROOT / 'files', device)
+                repository = files[Path('etc/apk/repositories.d/kmods.list')].read_text()
+                self.assertIn('/targets/' + lock['target'] + '/kmods/', repository)
+                self.assertIn(lock['kernel']['vermagic'], repository)
+                self.assertFalse(any(path.parts[0] in ('devices', 'targets') for path in files))
+                patches = builder.patch_files('openwrt', device)
+                self.assertEqual(patches, sorted(patches, key=lambda path: path.name))
+                names = {path.name for path in patches}
+                xr1710g = device == 'gemtek_xr1710g-ubi'
+                self.assertEqual('210-xr1710g-ethernet-mt7996.patch' in names, xr1710g)
+                self.assertEqual('220-xr1710g-flow-offload-wifi.patch' in names, xr1710g)
+                self.assertEqual('200-plcharriere-board-integration.patch' in names, not xr1710g)
+                kernel = {path.name for path in builder.patch_files('kernel', device)}
+                self.assertEqual('100-plcharriere-mt7987-network.patch' in kernel, not xr1710g)
+                with tempfile.TemporaryDirectory() as directory, patch.object(builder, 'WORK', Path(directory)):
+                    builder.check_reference(lock)
 
     def test_fan_apks_select_glinet_in_descriptors(self):
         with tempfile.TemporaryDirectory() as directory:
@@ -130,7 +178,8 @@ class DeviceProfiles(unittest.TestCase):
                 builder.copy_inputs('files', destination, device)
                 with patch.object(builder, 'run'):
                     builder.install_uci_defaults(destination / 'etc/uci-defaults', device)
-                hostname = 'Beryl7' if device == builder.DEFAULT_DEVICE else 'TR3000'
+                hostname = ('Beryl7' if device == builder.DEFAULT_DEVICE else
+                            'XR1710G' if device == 'gemtek_xr1710g-ubi' else 'TR3000')
                 # Board defaults supply config_generate without modifying restored UCI.
                 stubs = '''
 board_config_update() { :; }
@@ -196,8 +245,7 @@ uci() { echo 'Unexpected write to restored settings' >&2; exit 1; }
                 inputs = root / 'inputs'
                 source = root / 'openwrt'
                 source.mkdir()
-                lock = builder.load_lock()
-                lock['device'] = device
+                lock = builder.device_lock(json.loads((ROOT / 'openwrt.lock.json').read_text()), device)
                 lock['feeds'] = []
                 for name, relative, text in (
                     ('packages', 'example/Makefile', 'package'),
@@ -215,7 +263,7 @@ uci() { echo 'Unexpected write to restored settings' >&2; exit 1; }
                     kernel = source / f'target/linux/generic/kernel-{series}'
                     kernel.parent.mkdir(parents=True)
                     kernel.write_text(f'LINUX_VERSION-{series} = {lock["kernel"]["version"][len(series):]}\n')
-                    (source / 'target/linux/mediatek').mkdir()
+                    (source / 'target/linux' / lock['target'].split('/')[0]).mkdir()
 
                 with (patch.multiple(builder, INPUT=inputs, WORK=root, SOURCE=source,
                                      STAMP=source / 'stamp.json'),
@@ -230,7 +278,8 @@ uci() { echo 'Unexpected write to restored settings' >&2; exit 1; }
                     ('files/etc/uci-defaults/99-example', '#!/bin/sh\nexit 0\n'),
                 ):
                     self.assertEqual((source / relative).read_text(), expected)
-                patches = list((source / 'target/linux/mediatek').glob('patches-*/9999-routerfw-900-example.patch'))
+                patches = list((source / 'target/linux' / lock['target'].split('/')[0]).glob(
+                    'patches-*/9999-routerfw-900-example.patch'))
                 self.assertEqual(len(patches), 1)
                 self.assertEqual(patches[0].read_text(), 'kernel patch')
 

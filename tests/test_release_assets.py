@@ -7,18 +7,20 @@ import sys
 import tempfile
 import unittest
 
+sys.path.insert(0, str(Path(__file__).resolve().parent.parent / 'scripts'))
+from build_inputs import DEVICES, device_lock
+
 ROOT = Path(__file__).resolve().parent.parent
 
 
 class ReleaseAssets(unittest.TestCase):
     def test_native_packaging_and_checksums(self):
-        for device in ('glinet_gl-mt3600be', 'cudy_tr3000-v1', 'cudy_tr3000-256mb-v1'):
+        for device in DEVICES:
             with self.subTest(device=device):
                 self.check_native_packaging_and_checksums(device)
 
     def check_native_packaging_and_checksums(self, device):
-        lock = json.loads((ROOT / 'openwrt.lock.json').read_text())
-        lock['device'] = device
+        lock = device_lock(json.loads((ROOT / 'openwrt.lock.json').read_text()), device)
         suffix = '' if device == 'glinet_gl-mt3600be' else '-' + device
         with tempfile.TemporaryDirectory() as directory:
             root = Path(directory)
@@ -29,9 +31,14 @@ class ReleaseAssets(unittest.TestCase):
             export = artifacts / (lock['release'] + suffix)
             target = export / 'bin/targets' / lock['target']
             target.mkdir(parents=True)
-            image = f'openwrt-{lock["device"]}-squashfs-sysupgrade.bin'
-            images = [image, f'openwrt-{lock["device"]}-initramfs-kernel.bin',
-                      f'openwrt-{lock["device"]}-squashfs-factory.bin']
+            if device == 'gemtek_xr1710g-ubi':
+                image = f'openwrt-{device}-squashfs-sysupgrade.itb'
+                images = [image, f'openwrt-{device}-initramfs-recovery.itb',
+                          f'openwrt-{device}-chainload-uboot.itb']
+            else:
+                image = f'openwrt-{device}-squashfs-sysupgrade.bin'
+                images = [image, f'openwrt-{device}-initramfs-kernel.bin',
+                          f'openwrt-{device}-squashfs-factory.bin']
             for name in images:
                 (target / name).write_bytes(b'test firmware\n')
             target_sums = ''.join(

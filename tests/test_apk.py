@@ -180,7 +180,7 @@ class APKInputs(unittest.TestCase):
         (self.root / 'apk/example.apk.txt').write_text(
             'https://example.com/example.apk\nSKIP\n' + builder.DEFAULT_DEVICE + '\n')
         self.destination.parent.mkdir()
-        lock = {'device': device, 'kernel': {'version': 'test-kernel'}}
+        lock = {'device': device, 'target': 'mediatek/filogic', 'kernel': {'version': 'test-kernel'}}
         settings = {'CONFIG_TARGET_mediatek_filogic_DEVICE_' + device: 'y', 'CONFIG_USE_APK': 'n'}
         with (patch.object(builder, 'SOURCE', self.destination.parent),
               patch.object(builder, 'requested_config', return_value=settings),

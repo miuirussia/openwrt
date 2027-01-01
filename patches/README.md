@@ -6,13 +6,13 @@ Source: [plcharriere/gl-mt3600be-openwrt at 92b668321f968b3bfe3b6a1de23317fe0f3f
 
 | Bundle | Changes |
 | --- | --- |
-| [kernel/100-plcharriere-mt7987-network.patch](kernel/100-plcharriere-mt7987-network.patch) | Ethernet XGMAC/MDC/MDIO, PHY firmware serialization, WED 3.1, RSS, PPE accounting/cache/QDMA/DSCP/ECN, station flow flushing, bridge moves, and driver teardown |
-| [openwrt/150-plcharriere-mt76.patch](openwrt/150-plcharriere-mt76.patch) | MT7990 WED rings/tokens, DMA masks, firmware rate reports, recovery/DFS/PN handling, power save, per-radio settings, and station lifetime fixes |
-| [openwrt/160-plcharriere-mac80211.patch](openwrt/160-plcharriere-mac80211.patch) | Per-radio power/antennas/coverage, DFS handling, channel reservations, fragmentation, AP VLAN isolation, and restart delBA |
-| [openwrt/170-plcharriere-hostapd.patch](openwrt/170-plcharriere-hostapd.patch) | FT/EHT/HE/SAE bounds and state checks, probe-client events, AP MLD active links, and CAC fallback |
-| [openwrt/180-plcharriere-iw.patch](openwrt/180-plcharriere-iw.patch) | Per-radio power, antennas, and coverage class |
-| [openwrt/190-plcharriere-iwinfo.patch](openwrt/190-plcharriere-iwinfo.patch) | Multi-radio interface lookup, band filtering, and frequency-list initialization |
-| [openwrt/200-plcharriere-board-integration.patch](openwrt/200-plcharriere-board-integration.patch) | Board defaults, WED module options, RSS packet steering, PHY firmware v7.3, LEDs, radio setup, PCIe Wi-Fi reset, and NAND geometry |
+| [targets/mediatek/filogic/kernel/100-plcharriere-mt7987-network.patch](targets/mediatek/filogic/kernel/100-plcharriere-mt7987-network.patch) | Ethernet XGMAC/MDC/MDIO, PHY firmware serialization, WED 3.1, RSS, PPE accounting/cache/QDMA/DSCP/ECN, station flow flushing, bridge moves, and driver teardown |
+| [targets/mediatek/filogic/openwrt/150-plcharriere-mt76.patch](targets/mediatek/filogic/openwrt/150-plcharriere-mt76.patch) | MT7990 WED rings/tokens, DMA masks, firmware rate reports, recovery/DFS/PN handling, power save, per-radio settings, and station lifetime fixes |
+| [targets/mediatek/filogic/openwrt/160-plcharriere-mac80211.patch](targets/mediatek/filogic/openwrt/160-plcharriere-mac80211.patch) | Per-radio power/antennas/coverage, DFS handling, channel reservations, fragmentation, AP VLAN isolation, and restart delBA |
+| [targets/mediatek/filogic/openwrt/170-plcharriere-hostapd.patch](targets/mediatek/filogic/openwrt/170-plcharriere-hostapd.patch) | FT/EHT/HE/SAE bounds and state checks, probe-client events, AP MLD active links, and CAC fallback |
+| [targets/mediatek/filogic/openwrt/180-plcharriere-iw.patch](targets/mediatek/filogic/openwrt/180-plcharriere-iw.patch) | Per-radio power, antennas, and coverage class |
+| [targets/mediatek/filogic/openwrt/190-plcharriere-iwinfo.patch](targets/mediatek/filogic/openwrt/190-plcharriere-iwinfo.patch) | Multi-radio interface lookup, band filtering, and frequency-list initialization |
+| [targets/mediatek/filogic/openwrt/200-plcharriere-board-integration.patch](targets/mediatek/filogic/openwrt/200-plcharriere-board-integration.patch) | Board defaults, WED module options, RSS packet steering, PHY firmware v7.3, LEDs, radio setup, PCIe Wi-Fi reset, and NAND geometry |
 
 The already-covered fixes are mt76 disassociation queue selection (`113`), cfg80211 RTS threshold handling (`900`), mac80211 stable fixes `909` through `919`, and mt76 key upload (`138`). The older mt76 implementation always creates the link and already uploads its keys in `mt7996_vif_link_add()`; it does not have the newer link-reuse helper that `138` fixes.
 

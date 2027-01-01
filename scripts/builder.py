@@ -15,7 +15,7 @@ import urllib.request
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 from build_inputs import (DEFAULT_DEVICE, DEVICES, apk_inputs, config_fragments,
-                          device_files, input_layers, reference_bytes)
+                          device_files, device_lock, input_layers, reference_bytes)
 
 INPUT = Path(os.environ.get('ROUTERFW_INPUT_DIR', Path(__file__).resolve().parent.parent))
 WORK = Path(os.environ.get('ROUTERFW_WORK_DIR', '/work'))
@@ -42,9 +42,7 @@ def fail(message):
 
 def load_lock():
     lock = json.loads((INPUT / 'openwrt.lock.json').read_text())
-    lock['device'] = os.environ.get('ROUTERFW_DEVICE') or lock['device']
-    if lock['target'] != 'mediatek/filogic' or lock['device'] not in DEVICES:
-        fail('Supported mediatek/filogic devices: ' + ', '.join(DEVICES))
+    lock = device_lock(lock, os.environ.get('ROUTERFW_DEVICE') or lock['device'])
     if lock['kernel']['vermagic_mode'] not in ('official', 'native'):
         fail('kernel.vermagic_mode must be official or native.')
     if not re.fullmatch('[0-9a-f]{32}', lock['kernel']['vermagic']):
@@ -98,7 +96,7 @@ def checkout(path, url, commit):
 
 
 def patch_files(section, device):
-    return [path for relative, path in device_files(INPUT / 'patches', device).items()
+    return [path for relative, path in sorted(device_files(INPUT / 'patches', device).items())
             if relative.parent == Path(section) and relative.suffix == '.patch']
 
 
@@ -110,15 +108,14 @@ def apply_patches(section, destination, device=DEFAULT_DEVICE):
 
 
 def copy_inputs(name, destination, device=DEFAULT_DEVICE):
-    common, specific = input_layers(INPUT / name, device)
-    for layer in (common, specific):
+    for layer in input_layers(INPUT / name, device):
         if layer.is_symlink():
             fail('Input layer must be a regular directory: ' + str(layer))
         if layer.is_dir():
             shutil.copytree(layer, destination, dirs_exist_ok=True, symlinks=True,
                             ignore=lambda directory, names: [name for name in names
                                 if name in ('.git', '.gitkeep', '__pycache__') or
-                                (Path(directory) == layer and name == 'devices')])
+                                (Path(directory) == layer and name in ('devices', 'targets'))])
 
 
 def install_uci_defaults(destination, device=DEFAULT_DEVICE):
@@ -204,7 +201,8 @@ def prepare(lock):
     patchlevel = lock['kernel']['version'][len(series):]
     if f'LINUX_VERSION-{series} = {patchlevel}' not in kernel_versions:
         fail('Locked kernel version differs from the OpenWrt source.')
-    kernel_dir = SOURCE / f'target/linux/mediatek/patches-{series}'
+    platform = lock['target'].split('/')[0]
+    kernel_dir = SOURCE / f'target/linux/{platform}/patches-{series}'
     kernel_dir.mkdir(exist_ok=True)
     for patch in patch_files('kernel', lock['device']):
         dest = kernel_dir / ('9999-routerfw-' + patch.name)
@@ -273,11 +271,11 @@ def requested_config(device=None):
 
 def configure(lock):
     settings = requested_config(lock['device'])
-    device = 'CONFIG_TARGET_mediatek_filogic_DEVICE_' + lock['device']
+    device = 'CONFIG_TARGET_' + lock['target'].replace('/', '_') + '_DEVICE_' + lock['device']
     if settings.get(device) != 'y':
         fail('The selected device must remain enabled: ' + lock['device'])
     selected = [key for key, value in settings.items()
-                if key.startswith('CONFIG_TARGET_mediatek_filogic_DEVICE_') and value == 'y']
+                if key.startswith('CONFIG_TARGET_') and '_DEVICE_' in key and value == 'y']
     if selected != [device]:
         fail('Select exactly one device: ' + lock['device'])
     # OpenWrt merges env/kernel-config after the target's kernel defaults.
@@ -313,10 +311,11 @@ def export_directory(lock):
 def export_artifacts(lock):
     target = SOURCE / 'bin/targets' / lock['target']
     # OpenWrt's filename prefix may omit the release version.
-    images = target.glob(f'*-{lock["device"]}-squashfs-sysupgrade.bin')
-    if not any(image.is_file() for image in images):
+    images = target.glob(f'*-{lock["device"]}-squashfs-sysupgrade.*')
+    if not any(image.is_file() and image.suffix in ('.bin', '.itb') for image in images):
         fail('Build succeeded but the expected ' + lock['device'] + ' sysupgrade image is missing.')
-    hashes = list((SOURCE / 'build_dir').glob('target-*/linux-mediatek_filogic/linux-*/.vermagic'))
+    platform = lock['target'].replace('/', '_')
+    hashes = list((SOURCE / 'build_dir').glob(f'target-*/linux-{platform}/linux-*/.vermagic'))
     if len(hashes) != 1:
         fail('Cannot uniquely locate the compiled kernel .vermagic.')
     actual = hashes[0].read_text().strip()

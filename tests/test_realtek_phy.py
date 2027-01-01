@@ -21,7 +21,7 @@ class RTL8221BInitialization(unittest.TestCase):
         directory = Path(cls.temporary.name)
         # The EEE patch contains the complete function. Apply the recovery
         # patch to its postimage so the harness executes the shipped C code.
-        eee_patch = ROOT / 'patches/kernel/020-realtek-rtl8221b-enable-phy-mode-eee.patch'
+        eee_patch = ROOT / 'patches/targets/mediatek/filogic/kernel/020-realtek-rtl8221b-enable-phy-mode-eee.patch'
         lines = eee_patch.read_text().splitlines(True)
         start = lines.index(' static int rtl822xb_config_init(struct phy_device *phydev)\n')
         end = lines.index(' }\n', start) + 1
@@ -30,7 +30,7 @@ class RTL8221BInitialization(unittest.TestCase):
         source.write_text(''.join(line[1:] for line in lines[start:end]
                                   if line.startswith((' ', '+'))))
         subprocess.run(['patch', '--batch', '--fuzz=0', '-p1', '-i', str(
-            ROOT / 'patches/kernel/030-realtek-rtl8221b-retry-serdes-timeout.patch')],
+            ROOT / 'patches/targets/mediatek/filogic/kernel/030-realtek-rtl8221b-retry-serdes-timeout.patch')],
             cwd=directory, check=True, capture_output=True)
 
         program = r'''

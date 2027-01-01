@@ -19,7 +19,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        device: [glinet_gl-mt3600be, cudy_tr3000-v1, cudy_tr3000-256mb-v1]
+        device: [glinet_gl-mt3600be, cudy_tr3000-v1, cudy_tr3000-256mb-v1, gemtek_xr1710g-ubi]
     runs-on: ubuntu-24.04
     timeout-minutes: 360
     env:
@@ -155,7 +155,7 @@ jobs:
             fi
           fi
 
-          printf 'GL-MT3600BE and Cudy TR3000 v1 (128/256 MB flash). Commit: %s\n\nFirmware images and build manifests are published separately. Device archives contain packages, configuration, and supporting build metadata.\n' "$RELEASE_COMMIT" > "$RUNNER_TEMP/release-notes.txt"
+          printf 'GL-MT3600BE, Cudy TR3000 v1 (128/256 MB flash), and Gemtek XR1710G (UBI). Commit: %s\n\nFirmware images and build manifests are published separately. Device archives contain packages, configuration, and supporting build metadata.\n' "$RELEASE_COMMIT" > "$RUNNER_TEMP/release-notes.txt"
           if [ "$RELEASE_TAG" = prerelease ] && gh release view "$RELEASE_TAG" > /dev/null 2>&1; then
             gh release upload "$RELEASE_TAG" release/* --clobber
             # Remove files from older firmware versions after uploading the new assets.
@@ -166,13 +166,13 @@ jobs:
               fi
             done < "$RUNNER_TEMP/release-assets.txt"
             gh release edit "$RELEASE_TAG" \
-              --title "GL-MT3600BE / Cudy TR3000 $RELEASE_TAG" \
+              --title "GL-MT3600BE / Cudy TR3000 / XR1710G $RELEASE_TAG" \
               --prerelease --latest=false \
               --notes-file "$RUNNER_TEMP/release-notes.txt"
           else
             gh release create "$RELEASE_TAG" release/* \
               --target "$RELEASE_COMMIT" \
-              --title "GL-MT3600BE / Cudy TR3000 $RELEASE_TAG" \
+              --title "GL-MT3600BE / Cudy TR3000 / XR1710G $RELEASE_TAG" \
               --prerelease --latest=false \
               --notes-file "$RUNNER_TEMP/release-notes.txt"
           fi

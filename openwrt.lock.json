@@ -52,5 +52,19 @@
         "pattern": "v*"
       }
     }
-  ]
+  ],
+  "targets": {
+    "airoha/an7581": {
+      "kernel": {
+        "vermagic": "bc96247fef796cc345375189d8e186c5",
+        "version": "6.18.71",
+        "vermagic_mode": "official"
+      },
+      "reference": {
+        "url": "https://downloads.openwrt.org/snapshots/targets/airoha/an7581/profiles.json",
+        "sha256": "361cb7b39b1bd1472f39efb6400804dc94bfc2b2ee9cd7be14e293b7454294c4",
+        "path": "references/airoha-an7581-r39961-50ca576f4e-profiles.json"
+      }
+    }
+  }
 }

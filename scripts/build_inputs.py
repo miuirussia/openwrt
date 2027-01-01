@@ -4,12 +4,34 @@ import re
 import urllib.parse
 
 DEFAULT_DEVICE = 'glinet_gl-mt3600be'
-DEVICES = (DEFAULT_DEVICE, 'cudy_tr3000-v1', 'cudy_tr3000-256mb-v1')
+DEVICE_TARGETS = {
+    DEFAULT_DEVICE: 'mediatek/filogic',
+    'cudy_tr3000-v1': 'mediatek/filogic',
+    'cudy_tr3000-256mb-v1': 'mediatek/filogic',
+    'gemtek_xr1710g-ubi': 'airoha/an7581',
+}
+DEVICES = tuple(DEVICE_TARGETS)
 IGNORED = {'.git', '.gitkeep', '__pycache__'}
 
 
+def device_lock(lock, device):
+    if device not in DEVICE_TARGETS:
+        raise RuntimeError('Supported devices: ' + ', '.join(DEVICES))
+    target = DEVICE_TARGETS[device]
+    if target != lock['target']:
+        overrides = lock.get('targets', {}).get(target)
+        if overrides is None:
+            raise RuntimeError('Missing locked target metadata: ' + target)
+        targets = dict(lock.get('targets', {}))
+        targets[lock['target']] = {**targets.get(lock['target'], {}),
+                                   **{key: lock[key] for key in overrides if key in lock}}
+        lock = {**lock, **overrides, 'target': target, 'targets': targets}
+    return {**lock, 'device': device}
+
+
 def input_layers(directory, device):
-    return directory, directory / 'devices' / device
+    return (directory, directory / 'targets' / DEVICE_TARGETS[device],
+            directory / 'devices' / device)
 
 
 def device_files(directory, device):
@@ -20,7 +42,7 @@ def device_files(directory, device):
             raise RuntimeError('Input layer must be a regular directory: ' + str(layer))
         for path in sorted(layer.rglob('*')):
             relative = path.relative_to(layer)
-            if (relative.parts[0] == 'devices' or IGNORED.intersection(relative.parts)):
+            if (relative.parts[0] in ('devices', 'targets') or IGNORED.intersection(relative.parts)):
                 continue
             if path.is_file() or path.is_symlink():
                 files[relative] = path
@@ -64,7 +86,8 @@ def apk_inputs(directory, device):
 
 
 def config_fragments(directory, device):
-    for group in ('device', 'packages', 'devices/' + device, 'custom'):
+    for group in ('device', 'packages', 'targets/' + DEVICE_TARGETS[device],
+                  'devices/' + device, 'custom'):
         yield from sorted((directory / group).glob('*.config'))
 
 

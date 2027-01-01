@@ -1,0 +1,7 @@
+#!/bin/sh
+
+. /lib/functions/uci-defaults.sh
+
+board_config_update
+ucidef_set_hostname XR1710G
+board_config_flush

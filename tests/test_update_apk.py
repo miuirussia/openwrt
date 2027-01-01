@@ -333,6 +333,21 @@ class RepositoryMetadata(unittest.TestCase):
               patch.object(updater, 'apk', return_value=json.dumps({'packages': []}))):
             self.assertEqual(list(updater.repository_packages()), [])
 
+    def test_xr1710g_uses_airoha_target_package_index(self):
+        profile = json.loads(self.profile)
+        profile['target'] = 'airoha/an7581'
+        data = json.dumps(profile).encode()
+        (self.root / 'airoha.json').write_bytes(data)
+        self.lock['targets'] = {'airoha/an7581': {'reference': {
+            'url': self.reference.replace('mediatek/filogic', 'airoha/an7581'),
+            'path': 'airoha.json', 'sha256': hashlib.sha256(data).hexdigest(),
+        }}}
+        self.write_lock()
+        with (patch.object(updater, 'checksum') as fetch,
+              patch.object(updater, 'apk', return_value=json.dumps({'packages': []}))):
+            self.assertEqual(list(updater.repository_packages('gemtek_xr1710g-ubi')), [])
+        self.assertIn('/targets/airoha/an7581/packages/packages.adb', fetch.call_args_list[0].args[0])
+
     def test_wrong_profile_checksum_or_release_stops_inspection(self):
         for digest, message in [('0' * 64, 'checksum mismatch'),
                                 (hashlib.sha256(self.profile).hexdigest(), 'does not match')]:
@@ -378,6 +393,68 @@ class Updates(unittest.TestCase):
         self.repositories = patch.object(updater, 'repository_packages', return_value=[])
         self.repositories.start()
         self.addCleanup(self.repositories.stop)
+
+    def test_target_descriptor_updates_and_missing_dependency_prevents_writes(self):
+        layer = self.directory / 'targets/airoha/an7581'
+        layer.mkdir(parents=True)
+        self.descriptor = self.descriptor.rename(layer / self.descriptor.name)
+        with patch.object(updater, 'package_info', return_value={
+                'name': 'example', 'depends': ['missing-library']}):
+            with self.assertRaisesRegex(RuntimeError, '(?s)gemtek_xr1710g-ubi:.*missing-library'):
+                updater.update(self.directory)
+        self.assertEqual(self.descriptor.read_text(), self.original)
+        self.assertTrue(updater.update(self.directory, check=True))
+        self.assertEqual(self.descriptor.read_text(), self.original)
+        self.assertTrue(updater.update(self.directory))
+        self.assertFalse(self.descriptor.exists())
+        self.assertEqual((layer / 'example-2.0.apk.txt').read_text(),
+                         self.new_url + '\n' + self.digest + '\n')
+
+    def test_target_binary_is_checked_only_for_its_devices_with_layer_precedence(self):
+        self.descriptor.unlink()
+        target = self.directory / 'targets/mediatek/filogic'
+        target.mkdir(parents=True)
+        device = self.directory / 'devices' / updater.DEFAULT_DEVICE
+        device.mkdir(parents=True)
+        for layer, content in ((self.directory, b'common'), (target, b'target'),
+                               (device, b'device')):
+            (layer / 'addon.apk').write_bytes(content)
+        def metadata(stream):
+            return {'name': stream.read().decode()}
+        with (patch.object(updater, 'package_info', side_effect=metadata),
+              patch.object(updater, 'check_dependencies') as check):
+            updater.update(self.directory)
+        selected = {call.args[2]: [info['name'] for info in call.args[0]]
+                    for call in check.call_args_list}
+        self.assertEqual(selected, {
+            updater.DEFAULT_DEVICE: ['device'], 'cudy_tr3000-v1': ['target'],
+            'cudy_tr3000-256mb-v1': ['target'], 'gemtek_xr1710g-ubi': ['common']})
+
+    def test_invalid_target_layers_fail_before_download_or_writes(self):
+        cases = [(relative, kind)
+                 for relative in ('unknown/subtarget', 'airoha/unknown', 'airoha',
+                                  'airoha/an7581', '')
+                 for kind in ('file', 'symlink')]
+        cases += [('unknown/subtarget', 'directory'), ('airoha/unknown', 'directory')]
+        for relative, kind in cases:
+            with self.subTest(relative=relative, kind=kind), tempfile.TemporaryDirectory() as tmp:
+                root = Path(tmp) / 'apk'
+                root.mkdir()
+                descriptor = root / self.descriptor.name
+                descriptor.write_text(self.original)
+                invalid = root / 'targets' / relative
+                invalid.parent.mkdir(parents=True, exist_ok=True)
+                if kind == 'file':
+                    invalid.write_text('invalid')
+                elif kind == 'symlink':
+                    invalid.symlink_to(self.directory, target_is_directory=True)
+                else:
+                    invalid.mkdir()
+                self.resolve.reset_mock()
+                with self.assertRaisesRegex(RuntimeError, 'Invalid APK target directory'):
+                    updater.update(root)
+                self.resolve.assert_not_called()
+                self.assertEqual(descriptor.read_text(), self.original)
 
     def test_renames_descriptor_updates_url_and_pins_checksum(self):
         (self.directory / '.gitkeep').touch()

@@ -43,7 +43,8 @@ class ConfigFragments(unittest.TestCase):
         })
 
     def test_configure_merges_kernel_fragments_with_line_boundaries(self):
-        lock = {'device': 'glinet_gl-mt3600be', 'kernel': {'version': 'test-kernel'}}
+        lock = {'device': 'glinet_gl-mt3600be', 'target': 'mediatek/filogic',
+                'kernel': {'version': 'test-kernel'}}
         device = 'CONFIG_TARGET_mediatek_filogic_DEVICE_' + lock['device']
         self.fragment('device/target.config', device + '=y\n')
         self.fragment('kernel/z.config', '# CONFIG_TLS is not set')
