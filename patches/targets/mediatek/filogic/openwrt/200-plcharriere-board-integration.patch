@@ -22,10 +22,10 @@ index 7fd53cf..2ea0d57 100644
  	local dev="$4"
  
 diff --git a/package/firmware/linux-firmware/mediatek.mk b/package/firmware/linux-firmware/mediatek.mk
-index ba8db1b..5a53892 100644
+index ba8db1b..6027e74 100644
 --- a/package/firmware/linux-firmware/mediatek.mk
 +++ b/package/firmware/linux-firmware/mediatek.mk
-@@ -97,19 +97,30 @@ define Package/mt7986-wo-firmware/install
+@@ -97,6 +97,22 @@ define Package/mt7986-wo-firmware/install
  endef
  $(eval $(call BuildPackage,mt7986-wo-firmware))
  
@@ -38,26 +38,16 @@ index ba8db1b..5a53892 100644
 +endef
 +$(eval $(call Download,mt7987-2p5g-phy-pmb))
 +
++# Keep the WHENCE source and installed firmware identical for license matching.
++define Build/Prepare/mt7987-2p5g-phy-pmb
++	$(INSTALL_DATA) $(DL_DIR)/mt7987-i2p5ge-phy-pmb-20260225.bin \
++		$(PKG_BUILD_DIR)/mediatek/mt7987/i2p5ge-phy-pmb.bin
++endef
++Hooks/Prepare/Post += Build/Prepare/mt7987-2p5g-phy-pmb
++
  Package/mt7987-2p5g-phy-firmware = $(call Package/firmware-default,MT7987 built-in 2.5G Ethernet PHY firmware,@TARGET_mediatek_filogic +kmod-phy-mediatek-2p5g,nonshared)
  define Package/mt7987-2p5g-phy-firmware/install
  	$(INSTALL_DIR) $(1)/lib/firmware/mediatek/mt7987
- 	$(INSTALL_DATA) \
- 		$(PKG_BUILD_DIR)/mediatek/mt7987/i2p5ge-phy-DSPBitTb.bin \
--		$(PKG_BUILD_DIR)/mediatek/mt7987/i2p5ge-phy-pmb.bin \
- 		$(1)/lib/firmware/mediatek/mt7987
-+	$(INSTALL_DATA) $(DL_DIR)/mt7987-i2p5ge-phy-pmb-20260225.bin \
-+		$(1)/lib/firmware/mediatek/mt7987/i2p5ge-phy-pmb.bin
- ifneq ($(CONFIG_TARGET_mediatek_filogic),)
- 	$(INSTALL_DIR) $(STAGING_DIR_IMAGE)
- 	$(INSTALL_DATA) \
- 		$(PKG_BUILD_DIR)/mediatek/mt7987/i2p5ge-phy-DSPBitTb.bin \
--		$(PKG_BUILD_DIR)/mediatek/mt7987/i2p5ge-phy-pmb.bin \
- 		$(STAGING_DIR_IMAGE)
-+	$(INSTALL_DATA) $(DL_DIR)/mt7987-i2p5ge-phy-pmb-20260225.bin \
-+		$(STAGING_DIR_IMAGE)/i2p5ge-phy-pmb.bin
- endif
- endef
- $(eval $(call BuildPackage,mt7987-2p5g-phy-firmware))
 diff --git a/package/kernel/mt7996-wed-enable/Makefile b/package/kernel/mt7996-wed-enable/Makefile
 new file mode 100644
 index 0000000..ac424e8

@@ -36,6 +36,67 @@ class RSSPacketSteering(unittest.TestCase):
         self.assertEqual(masks, ['0', '1', '8', 'f'])
 
 
+class MT7987FirmwareLicense(unittest.TestCase):
+    def test_external_phy_firmware_passes_strict_license_matching(self):
+        mediatek = builder.SOURCE / 'package/firmware/linux-firmware/mediatek.mk'
+        resolver = builder.SOURCE / 'scripts/whence-licenses.sh'
+        if not mediatek.is_file() or not resolver.is_file():
+            self.skipTest('Requires prepared OpenWrt sources.')
+        if builder.load_lock()['target'] != 'mediatek/filogic':
+            self.skipTest('Requires the MediaTek firmware backport.')
+
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            source = root / 'source'
+            firmware = source / 'mediatek/mt7987'
+            firmware.mkdir(parents=True)
+            download = root / 'downloads'
+            download.mkdir()
+            replacement = b'updated MediaTek PMB firmware'
+            (download / 'mt7987-i2p5ge-phy-pmb-20260225.bin').write_bytes(replacement)
+            (firmware / 'i2p5ge-phy-pmb.bin').write_bytes(b'original PMB firmware')
+            (firmware / 'i2p5ge-phy-DSPBitTb.bin').write_bytes(b'DSP firmware')
+            # Supply WHENCE entries while exercising the real content matcher.
+            license_id = 'LicenseRef-LICENCE.mediatek'
+            (source / 'check_whence.py').write_text('\n'.join(
+                f'print("mediatek/mt7987/{name}\\t{license_id}")'
+                for name in ('i2p5ge-phy-pmb.bin', 'i2p5ge-phy-DSPBitTb.bin')))
+            installed = root / 'package'
+            installed.mkdir()
+            (installed / 'i2p5ge-phy-pmb.bin').write_bytes(replacement)
+            command = ['/bin/sh', str(resolver), '--strict', str(source), str(installed)]
+            result = subprocess.run(command, capture_output=True, text=True)
+            self.assertNotEqual(result.returncode, 0)
+            self.assertIn('not listed in WHENCE', result.stderr)
+            (installed / 'i2p5ge-phy-pmb.bin').unlink()
+
+            makefile = root / 'Makefile'
+            makefile.write_text(f'''
+PKG_BUILD_DIR := {source}
+DL_DIR := {download}
+STAGING_DIR_IMAGE := {root / 'image'}
+CONFIG_TARGET_mediatek_filogic := y
+INSTALL_DIR := install -d -m0755
+INSTALL_DATA := install -m0644
+include {mediatek}
+define Test/Install
+all:
+\t$(foreach hook,$(Hooks/Prepare/Post),$(call $(hook)))
+\t$(call Package/mt7987-2p5g-phy-firmware/install,{installed})
+endef
+$(eval $(Test/Install))
+''')
+            result = subprocess.run(['make', '-s', '-f', str(makefile)],
+                                    capture_output=True, text=True)
+            self.assertEqual(result.returncode, 0, result.stderr)
+            result = subprocess.run(command, capture_output=True, text=True)
+            self.assertEqual(result.returncode, 0, result.stderr)
+            self.assertEqual(result.stdout.strip(), 'License: ' + license_id)
+            self.assertEqual((installed / 'lib/firmware/mediatek/mt7987/'
+                              'i2p5ge-phy-pmb.bin').read_bytes(), replacement)
+            self.assertEqual((root / 'image/i2p5ge-phy-pmb.bin').read_bytes(), replacement)
+
+
 class IWRadioArguments(unittest.TestCase):
     @classmethod
     def setUpClass(cls):
