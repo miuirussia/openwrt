@@ -30,7 +30,7 @@ class ConfigFragments(unittest.TestCase):
         self.fragment('device/a.config', 'CONFIG_ORDER=y\nCONFIG_SHARED=y')
         self.fragment('packages/a.config', 'CONFIG_PACKAGE_example=y\nCONFIG_SHARED=m')
         self.fragment('devices/glinet_gl-mt3600be/target.config', 'CONFIG_ORDER=n\n')
-        self.fragment('devices/cudy_tr3000-v1/target.config', 'CONFIG_IGNORED=y\n')
+        self.fragment('devices/cudy_tr3000-256mb-v1/target.config', 'CONFIG_IGNORED=y\n')
         self.fragment('custom/z.config', '# CONFIG_SHARED is not set\n')
         self.fragment('custom/a.config', 'CONFIG_SHARED=y\n')
         self.fragment('kernel/a.config', 'CONFIG_LINUX_ONLY=y\n')
@@ -50,7 +50,7 @@ class ConfigFragments(unittest.TestCase):
         self.fragment('kernel/z.config', '# CONFIG_TLS is not set')
         self.fragment('kernel/a.config', 'CONFIG_TLS=y')
         self.fragment('devices/glinet_gl-mt3600be/kernel/tls.config', 'CONFIG_TLS=y')
-        self.fragment('devices/cudy_tr3000-v1/kernel/tls.config', 'CONFIG_WRONG_DEVICE=y')
+        self.fragment('devices/cudy_tr3000-256mb-v1/kernel/tls.config', 'CONFIG_WRONG_DEVICE=y')
         source = self.root / 'openwrt'
         source.mkdir()
 

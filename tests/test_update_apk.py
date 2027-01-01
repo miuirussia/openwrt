@@ -427,7 +427,7 @@ class Updates(unittest.TestCase):
         selected = {call.args[2]: [info['name'] for info in call.args[0]]
                     for call in check.call_args_list}
         self.assertEqual(selected, {
-            updater.DEFAULT_DEVICE: ['device'], 'cudy_tr3000-v1': ['target'],
+            updater.DEFAULT_DEVICE: ['device'],
             'cudy_tr3000-256mb-v1': ['target'], 'gemtek_xr1710g-ubi': ['common']})
 
     def test_invalid_target_layers_fail_before_download_or_writes(self):

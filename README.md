@@ -42,14 +42,11 @@ GL-MT3600BE is the default. Set `ROUTERFW_DEVICE` to select another device:
 | `ROUTERFW_DEVICE` | Hardware |
 | --- | --- |
 | `glinet_gl-mt3600be` | GL.iNet GL-MT3600BE |
-| `cudy_tr3000-v1` | Cudy TR3000 v1, 128 MB flash |
 | `cudy_tr3000-256mb-v1` | Cudy TR3000 v1, 256 MB flash |
 | `gemtek_xr1710g-ubi` | Gemtek / Brightspeed XR1710G, UBI |
 
-The Cudy images use different flash layouts. Choose the profile matching the router's flash capacity.
-
 ```sh
-export ROUTERFW_DEVICE=cudy_tr3000-v1  # Or cudy_tr3000-256mb-v1
+export ROUTERFW_DEVICE=cudy_tr3000-256mb-v1
 ./build.sh reset-sources
 ./build.sh
 ```
@@ -89,7 +86,6 @@ In PowerShell: `Copy-Item artifacts/menuconfig.config configs/custom/menuconfig.
 Build output:
 
 - GL-MT3600BE: `artifacts/SNAPSHOT/`
-- Cudy 128 MB: `artifacts/SNAPSHOT-cudy_tr3000-v1/`
 - Cudy 256 MB: `artifacts/SNAPSHOT-cudy_tr3000-256mb-v1/`
 - XR1710G: `artifacts/SNAPSHOT-gemtek_xr1710g-ubi/`
 

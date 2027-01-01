@@ -6,7 +6,6 @@ import urllib.parse
 DEFAULT_DEVICE = 'glinet_gl-mt3600be'
 DEVICE_TARGETS = {
     DEFAULT_DEVICE: 'mediatek/filogic',
-    'cudy_tr3000-v1': 'mediatek/filogic',
     'cudy_tr3000-256mb-v1': 'mediatek/filogic',
     'gemtek_xr1710g-ubi': 'airoha/an7581',
 }

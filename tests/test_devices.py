@@ -52,7 +52,7 @@ class DeviceProfiles(unittest.TestCase):
     def test_default_device_and_unknown_device(self):
         with patch.dict(os.environ, ROUTERFW_DEVICE=''):
             self.assertEqual(builder.load_lock()['device'], builder.DEFAULT_DEVICE)
-        for device in ('cudy_tr3000', '../cudy_tr3000-v1', 'unsupported'):
+        for device in ('cudy_tr3000-v1', 'cudy_tr3000', '../cudy_tr3000-256mb-v1', 'unsupported'):
             with self.subTest(device=device), patch.dict(os.environ, ROUTERFW_DEVICE=device):
                 with self.assertRaisesRegex(RuntimeError, 'Supported devices'):
                     builder.load_lock()
@@ -63,7 +63,7 @@ class DeviceProfiles(unittest.TestCase):
             stamp.write_text(json.dumps({'inputs': builder.source_inputs(),
                                          'device': builder.DEFAULT_DEVICE}))
             lock = builder.device_lock(json.loads((ROOT / 'openwrt.lock.json').read_text()),
-                                       'cudy_tr3000-v1')
+                                       'cudy_tr3000-256mb-v1')
             with patch.object(builder, 'STAMP', stamp), patch.object(builder, 'repo_state') as state:
                 with self.assertRaisesRegex(RuntimeError, 'Selected device changed.*reset-sources'):
                     builder.prepare(lock)
@@ -71,7 +71,7 @@ class DeviceProfiles(unittest.TestCase):
 
     def test_custom_config_cannot_enable_another_device(self):
         lock = builder.device_lock(json.loads((ROOT / 'openwrt.lock.json').read_text()),
-                                   'cudy_tr3000-v1')
+                                   'cudy_tr3000-256mb-v1')
         settings = builder.requested_config(lock['device'])
         settings['CONFIG_TARGET_mediatek_filogic_DEVICE_glinet_gl-mt3600be'] = 'y'
         with patch.object(builder, 'requested_config', return_value=settings):
