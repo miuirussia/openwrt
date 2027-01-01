@@ -1,4 +1,5 @@
 """Shared device layers and APK descriptor format for the builder and updater."""
+import hashlib
 import re
 import urllib.parse
 
@@ -65,3 +66,11 @@ def apk_inputs(directory, device):
 def config_fragments(directory, device):
     for group in ('device', 'packages', 'devices/' + device, 'custom'):
         yield from sorted((directory / group).glob('*.config'))
+
+
+def reference_bytes(root, reference):
+    """Read the immutable official metadata and verify the locked checksum."""
+    data = (root / reference['path']).read_bytes()
+    if hashlib.sha256(data).hexdigest() != reference['sha256']:
+        raise RuntimeError('Official profiles.json checksum mismatch.')
+    return data

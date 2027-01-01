@@ -1,6 +1,6 @@
 # OpenWrt for GL-MT3600BE and Cudy TR3000
 
-[OpenWrt 25.12.7](https://downloads.openwrt.org/releases/25.12.7/targets/mediatek/filogic/), Linux 6.12.122, target `mediatek/filogic`.
+[OpenWrt SNAPSHOT r39969-26971fcf87](https://downloads.openwrt.org/snapshots/targets/mediatek/filogic/), Linux 6.18.71, target `mediatek/filogic`.
 
 Includes LuCI with HTTPS and Russian translations, Outline, Forkop, WireGuard, AmneziaWG, iPhone USB tethering, modem and eSIM support, temperature monitoring, and zram swap. GL-MT3600BE also has fan control.
 
@@ -87,14 +87,14 @@ In PowerShell: `Copy-Item artifacts/menuconfig.config configs/custom/menuconfig.
 
 Build output:
 
-- GL-MT3600BE: `artifacts/25.12.7/`
-- Cudy 128 MB: `artifacts/25.12.7-cudy_tr3000-v1/`
-- Cudy 256 MB: `artifacts/25.12.7-cudy_tr3000-256mb-v1/`
+- GL-MT3600BE: `artifacts/SNAPSHOT/`
+- Cudy 128 MB: `artifacts/SNAPSHOT-cudy_tr3000-v1/`
+- Cudy 256 MB: `artifacts/SNAPSHOT-cudy_tr3000-256mb-v1/`
 
 Each successful build replaces that device's output directory. It contains firmware, APKs, configuration, and `SHA256SUMS`. The GL-MT3600BE sysupgrade image is at:
 
 ```text
-bin/targets/mediatek/filogic/openwrt-25.12.7-mediatek-filogic-glinet_gl-mt3600be-squashfs-sysupgrade.bin
+bin/targets/mediatek/filogic/openwrt-mediatek-filogic-glinet_gl-mt3600be-squashfs-sysupgrade.bin
 ```
 
 ## Configuration
@@ -178,7 +178,7 @@ The image includes `sing-box-forkop` in the `base` variant, with prerelease upda
 
 ## Prebuilt APKs
 
-Place `.apk` files in `apk/` or `apk/devices/<device>/`. Packages must support OpenWrt 25.12 and `aarch64_cortex-a53` or `noarch`. Select their dependencies in `configs/packages/` or supply them as APKs.
+Place `.apk` files in `apk/` or `apk/devices/<device>/`. Packages must support OpenWrt SNAPSHOT and `aarch64_cortex-a53` or `noarch`. Select their dependencies in `configs/packages/` or supply them as APKs.
 
 To download a package during the build, create `apk/example.apk.txt`:
 

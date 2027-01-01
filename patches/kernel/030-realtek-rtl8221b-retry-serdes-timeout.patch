@@ -13,7 +13,7 @@ Link: https://github.com/openwrt/openwrt/issues/17232
 
 --- a/drivers/net/phy/realtek/realtek_main.c
 +++ b/drivers/net/phy/realtek/realtek_main.c
-@@ -1452,6 +1452,13 @@ static int rtl822xb_config_init(struct phy_device *phydev)
+@@ -2049,6 +2049,13 @@
  	int ret;
  
  	ret = rtl822x_set_serdes_option_mode(phydev, false);

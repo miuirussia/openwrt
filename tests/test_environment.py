@@ -49,6 +49,70 @@ class LockValidation(unittest.TestCase):
                     builder.prepare(lock)
 
 
+class SnapshotReference(unittest.TestCase):
+    def test_fresh_build_uses_pinned_reference_without_network(self):
+        lock = builder.load_lock()
+        with tempfile.TemporaryDirectory() as directory:
+            with (patch.object(builder, 'WORK', Path(directory)),
+                  patch.object(builder.urllib.request, 'urlopen',
+                               side_effect=AssertionError('rolling URL changed'))):
+                builder.check_reference(lock)
+            self.assertEqual(hashlib.sha256((Path(directory) / 'profiles.json').read_bytes()).hexdigest(),
+                             lock['reference']['sha256'])
+
+    def test_corrupt_pinned_reference_is_rejected(self):
+        lock = builder.load_lock()
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            (root / 'profiles.json').write_bytes(b'corrupt')
+            lock['reference']['path'] = 'profiles.json'
+            with (patch.object(builder, 'INPUT', root),
+                  patch.object(builder, 'WORK', root),
+                  self.assertRaisesRegex(RuntimeError, 'checksum mismatch')):
+                builder.check_reference(lock)
+
+
+class RootfsCache(unittest.TestCase):
+    def test_local_apk_changes_and_removal_rebuild_the_rootfs(self):
+        source = (builder.SOURCE / 'package/Makefile').read_text().splitlines()
+        recipe = '\n'.join(line for line in source
+                           if line.startswith('\t') and
+                           ('$(eval ROOTFS_KEY:=' in line or
+                            '$(rootfs_cache_restore)' in line))
+        self.assertTrue(recipe)
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            (root / 'apk').mkdir()
+            makefile = root / 'Makefile'
+            makefile.write_text('TOPDIR := ' + directory + '\n' + r'''
+ROOTFS_CACHE := $(TOPDIR)/cache
+APK_INSTALL_ARGS := base-files libc kernel
+rootfs_cache_key = $(shell printf '%s' '$(1)' | sha256sum | cut -d' ' -f1)
+rootfs_cache_restore = echo cached > $(TOPDIR)/result
+define apk_install_rootfs
+echo installed > $(TOPDIR)/result
+mkdir -p $(ROOTFS_CACHE)
+echo $(ROOTFS_KEY) > $(ROOTFS_CACHE)/key
+endef
+all:
+''' + recipe + '\n')
+            package = root / 'apk/example.apk'
+            for content, expected in (
+                (None, 'installed'), (None, 'cached'),
+                (b'first', 'installed'), (b'first', 'installed'),
+                (b'replaced', 'installed'),
+                (None, 'installed'), (None, 'cached'),
+            ):
+                with self.subTest(content=content, expected=expected):
+                    if content is None:
+                        package.unlink(missing_ok=True)
+                    else:
+                        package.write_bytes(content)
+                    subprocess.run(['make', '-s', '-f', str(makefile)],
+                                   cwd=root, check=True, capture_output=True)
+                    self.assertEqual((root / 'result').read_text().strip(), expected)
+
+
 class ArtifactExport(unittest.TestCase):
     def setUp(self):
         self.lock = builder.load_lock()

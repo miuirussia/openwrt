@@ -294,9 +294,10 @@ class RepositoryMetadata(unittest.TestCase):
                                    'arch_packages': 'aarch64_cortex-a53'}).encode()
         self.reference = 'https://downloads.openwrt.org/releases/25.12.6/targets/mediatek/filogic/profiles.json'
         self.lock = {'release': '25.12.6', 'target': 'mediatek/filogic',
-                     'reference': {'url': self.reference,
+                     'reference': {'url': self.reference, 'path': 'profiles.json',
                                    'sha256': hashlib.sha256(self.profile).hexdigest()},
                      'feeds': [{'name': 'luci'}, {'name': 'packages'}]}
+        (self.root / 'profiles.json').write_bytes(self.profile)
         self.write_lock()
         root = patch.object(updater, 'ROOT', self.root)
         root.start()
@@ -308,7 +309,7 @@ class RepositoryMetadata(unittest.TestCase):
     def test_reads_providers_from_locked_target_architecture_and_feed_indexes(self):
         info = {'name': 'custom-variant', 'provides': ['custom-virtual=2']}
         def download(url, package):
-            data = self.profile if url == self.reference else b'index data'
+            data = b'index data'
             package.write(data)
             return hashlib.sha256(data).hexdigest()
         with (patch.object(updater, 'checksum', side_effect=download) as fetch,
@@ -316,25 +317,34 @@ class RepositoryMetadata(unittest.TestCase):
             self.assertEqual(list(updater.repository_packages()), [info] * 4)
         release = 'https://downloads.openwrt.org/releases/25.12.6/'
         self.assertEqual([call.args[0] for call in fetch.call_args_list], [
-            self.reference,
             release + 'targets/mediatek/filogic/packages/packages.adb',
             *(release + f'packages/aarch64_cortex-a53/{feed}/packages.adb'
               for feed in ('base', 'luci', 'packages')),
         ])
 
+    def test_pinned_profile_does_not_fetch_rolling_metadata(self):
+        (self.root / 'profiles.json').write_bytes(self.profile)
+        self.lock['reference']['path'] = 'profiles.json'
+        self.write_lock()
+        def download(url, output):
+            self.assertNotEqual(url, self.reference)
+            output.write(b'index data')
+        with (patch.object(updater, 'checksum', side_effect=download),
+              patch.object(updater, 'apk', return_value=json.dumps({'packages': []}))):
+            self.assertEqual(list(updater.repository_packages()), [])
+
     def test_wrong_profile_checksum_or_release_stops_inspection(self):
         for digest, message in [('0' * 64, 'checksum mismatch'),
                                 (hashlib.sha256(self.profile).hexdigest(), 'does not match')]:
             self.lock['release'] = 'different-release'
+            self.lock['reference']['sha256'] = digest
             self.write_lock()
-            def download(url, package):
-                package.write(self.profile)
-                return digest
             with (self.subTest(message=message),
-                  patch.object(updater, 'checksum', side_effect=download),
+                  patch.object(updater, 'checksum') as fetch,
                   patch.object(updater, 'apk') as apk,
                   self.assertRaisesRegex(RuntimeError, message)):
                 list(updater.repository_packages())
+            fetch.assert_not_called()
             apk.assert_not_called()
 
 

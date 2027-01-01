@@ -13,7 +13,7 @@ Link: https://github.com/openwrt/openwrt/issues/20967
 
 --- a/drivers/net/phy/realtek/realtek_main.c
 +++ b/drivers/net/phy/realtek/realtek_main.c
-@@ -166,6 +166,9 @@
+@@ -199,6 +199,9 @@
  #define RTL8221B_PHYCR1_ALDPS_XTAL_OFF_EN	BIT(12)
  #define RTL8221B_PHYCR1_PHYAD_0_EN		BIT(13)
  
@@ -23,7 +23,7 @@ Link: https://github.com/openwrt/openwrt/issues/20967
  #define RTL8366RB_POWER_SAVE			0x15
  #define RTL8366RB_POWER_SAVE_ON			BIT(12)
  
-@@ -1445,7 +1448,25 @@
+@@ -2043,7 +2046,25 @@
  
  static int rtl822xb_config_init(struct phy_device *phydev)
  {
@@ -49,4 +49,4 @@ Link: https://github.com/openwrt/openwrt/issues/20967
 +	return genphy_c45_restart_aneg(phydev);
  }
  
- static int rtl822xb_get_rate_matching(struct phy_device *phydev,
+ static int rtl822x_config_inband(struct phy_device *phydev, unsigned int modes)

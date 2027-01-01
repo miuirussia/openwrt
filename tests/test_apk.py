@@ -206,8 +206,8 @@ class APKInstallation(unittest.TestCase):
         for name in ('apk', 'repo', 'tmp', 'host/bin', 'hostpkg/bin', 'staging', 'staging-root'):
             (self.root / name).mkdir(parents=True)
         (self.root / 'host/bin/apk').symlink_to(self.apk)
-        for name in ('gzip', 'tar'):
-            (self.root / 'host/bin' / name).symlink_to(shutil.which(name))
+        for name in ('tar', 'libdeflate-gzip'):
+            (self.root / 'host/bin' / name).symlink_to(shutil.which(name) or builder.SOURCE / 'staging_dir/host/bin' / name)
         if self.ucode.is_file():
             (self.root / 'hostpkg/bin/ucode').symlink_to(self.ucode)
         self.command('openssl', 'ecparam', '-name', 'prime256v1', '-genkey',
@@ -215,7 +215,8 @@ class APKInstallation(unittest.TestCase):
         public = self.command('openssl', 'ec', '-in', self.root / 'private-key.pem', '-pubout')
         (self.root / 'public-key.pem').write_text(public.stdout)
         for name in ('base-files', 'libc', 'kernel'):
-            self.make_package(name, self.root / 'repo', signed=True)
+            self.make_package(name, self.root / 'repo', signed=True,
+                              post_install='#!/bin/sh\nexit 0\n' if name == 'base-files' else None)
             (self.root / 'staging' / (name + '.version')).write_text('1.0-r1\n')
         self.make_package('test-library', self.root / 'repo', signed=True)
         self.command(self.apk, 'mkndx', '--keys-dir', self.root,
@@ -223,8 +224,14 @@ class APKInstallation(unittest.TestCase):
                      '--output', self.root / 'repo/packages.adb',
                      *sorted((self.root / 'repo').glob('*.apk')))
         (self.root / 'tmp/.build').touch()
-        start = self.package_makefile.index('$(curdir)/install:')
-        end = self.package_makefile.index('\n\trm -rf $(TARGET_DIR)/run', start)
+        (self.root / '.config').touch()
+        (self.root / 'package').mkdir()
+        (self.root / 'package/Makefile').symlink_to(self.root / 'Makefile')
+        mkhash = self.root / 'host/bin/mkhash'
+        mkhash.write_text("#!/bin/sh\nsha256sum | cut -d ' ' -f 1\n")
+        mkhash.chmod(0o755)
+        start = self.package_makefile.index('ROOTFS_CACHE:=')
+        end = self.package_makefile.index('$(curdir)/index:', start)
         apk_start = self.rootfs_makefile.index('apk =')
         apk_end = self.rootfs_makefile.index('\nTARGET_DIR_ORIG', apk_start)
         prepare_start = self.rootfs_makefile.index('define prepare_rootfs\n')
@@ -234,6 +241,10 @@ class APKInstallation(unittest.TestCase):
             'curdir := package\n'
             'TMP_DIR := $(TOPDIR)/tmp\n'
             'TARGET_DIR := $(TOPDIR)/rootfs\n'
+            'TARGET_ROOTFS_DIR := $(TOPDIR)/rootfs-cache\n'
+            'BOARD := test\nCP := cp -fpR\n'
+            'MKHASH := $(TOPDIR)/host/bin/mkhash\n'
+            'file_copy = $(CP) $(1) $(2)\n'
             'TARGET_DIR_ORIG := $(TOPDIR)/rootfs.orig\n'
             'STAGING_DIR := $(TOPDIR)/staging\n'
             'STAGING_DIR_ROOT := $(TOPDIR)/staging-root\n'
@@ -244,11 +255,11 @@ class APKInstallation(unittest.TestCase):
             'CONFIG_USE_APK := y\nCONFIG_SIGNED_PACKAGES := y\n'
             'ARCH_PACKAGES := aarch64_cortex-a53\n'
             f'FAKEROOT := {self.fakeroot}\nXARGS := xargs\n'
+            f'INCLUDE_DIR := {builder.SOURCE / "include"}\n'
             + self.rootfs_makefile[apk_start:apk_end] + '\n'
             + self.rootfs_makefile[prepare_start:prepare_end] + '\n'
-            + self.package_makefile[start:end] + '\nendif\n'
-            'package/merge package/merge-index:\n\t@:\n'
-            'prepare-rootfs:\n\t$(call prepare_rootfs,$(TARGET_DIR))\n')
+            + self.package_makefile[start:end] + '\n'
+            'package/merge package/merge-index:\n\t@:\n')
         (self.root / 'Makefile').write_text(makefile)
 
     def command(self, *args, check=True):
@@ -328,10 +339,6 @@ class APKInstallation(unittest.TestCase):
             'writefile(root + "/ucode-ran", "ucode");\n'))
         self.install()
         rootfs = self.root / 'rootfs'
-        self.assertFalse((rootfs / 'shell-ran').exists())
-        self.assertFalse((rootfs / 'ucode-ran').exists())
-        result = self.command('make', '-s', 'prepare-rootfs', check=False)
-        self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
         self.assertEqual((rootfs / 'shell-ran').read_text(), 'shell')
         self.assertEqual((rootfs / 'ucode-ran').read_text(), 'ucode')
         archive = self.command('tar', '-tzf', rootfs / 'lib/apk/db/scripts.tar.gz')
@@ -339,9 +346,7 @@ class APKInstallation(unittest.TestCase):
 
     def assert_postinstall_failure(self, script, exit_code):
         self.make_package('test-failure', self.root / 'apk', post_install=script)
-        self.install()
-        result = self.command('make', '-s', 'prepare-rootfs', check=False)
-        self.assertNotEqual(result.returncode, 0)
+        result = self.install(success=False)
         self.assertIn('postinst script', result.stderr)
         self.assertIn(f'exit code {exit_code}', result.stderr)
 

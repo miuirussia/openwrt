@@ -1,55 +1,46 @@
 {
-  "release": "25.12.7",
+  "release": "SNAPSHOT",
   "repository": "https://github.com/openwrt/openwrt.git",
-  "commit": "9b2171e9c4934faed2e074f9075c26686b55b505",
-  "revision": "r33553-be3d18fc70",
-  "source_date_epoch": 1797698925,
+  "commit": "26971fcf87b2aef1024e14f28e0394d223e6baf2",
+  "revision": "r39969-26971fcf87",
+  "source_date_epoch": 1798749484,
   "target": "mediatek/filogic",
   "device": "glinet_gl-mt3600be",
   "kernel": {
-    "version": "6.12.122",
+    "version": "6.18.71",
     "vermagic_mode": "official",
-    "vermagic": "d8fec27422a1f85c9ef6749beff86102"
+    "vermagic": "dfac28e7c0eb7f1554700f4d8499a7e5"
   },
   "reference": {
-    "url": "https://downloads.openwrt.org/releases/25.12.7/targets/mediatek/filogic/profiles.json",
-    "sha256": "976dec87cf4324356f4351a4cff37b1f7dde6055e4506c4234ee7cab0df8d1cd"
+    "url": "https://downloads.openwrt.org/snapshots/targets/mediatek/filogic/profiles.json",
+    "sha256": "7acf90c7ceffebe01347e458f13ea5ead36bc5e6a05fc2c160ef112aa49d9886",
+    "path": "references/mediatek-filogic-r39969-26971fcf87-profiles.json"
   },
   "feeds": [
     {
       "name": "packages",
       "url": "https://git.openwrt.org/feed/packages.git",
-      "commit": "68f46d5b72031fee03fb43cce1ec09899c4e7dc2"
+      "commit": "239931a05db436c129b508d421ab9aa385953b01"
     },
     {
       "name": "luci",
       "url": "https://git.openwrt.org/project/luci.git",
-      "commit": "4574ce50db23612dffab7edd4ea2c3ac4bdc72c6"
+      "commit": "9e20a76d20622946096bccacbe4557ddcc2adcd2"
     },
     {
       "name": "routing",
       "url": "https://git.openwrt.org/feed/routing.git",
-      "commit": "bfe1c696846e6c5bf69df97d155f639879cf9729"
+      "commit": "519acc39b13a55272937b13dee6c837c9dba1a8d"
     },
     {
       "name": "telephony",
       "url": "https://git.openwrt.org/feed/telephony.git",
-      "commit": "c58ec5a6703966dcccb53d0919698c8aba3a9ef5"
+      "commit": "bbaeee9aa6d420e2767ceae73c2bdc0772a8d549"
     },
     {
       "name": "video",
       "url": "https://github.com/openwrt/video.git",
-      "commit": "094bf58da6682f895255a35a84349a79dab4bf95"
-    },
-    {
-      "name": "amneziawg",
-      "url": "https://github.com/Slava-Shchipunov/awg-openwrt.git",
-      "commit": "7125b719f73e34e45432a6c4fa34f28eec35a05c",
-      "tag": "v25.12.7",
-      "update": {
-        "strategy": "tag",
-        "tag": "v{release}"
-      }
+      "commit": "4089200dfcc0f7a0448a9b7e3900a250f0c020e2"
     },
     {
       "name": "modem5g",

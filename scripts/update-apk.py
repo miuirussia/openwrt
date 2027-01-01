@@ -16,7 +16,7 @@ import urllib.request
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 from build_inputs import (DEFAULT_DEVICE, DEVICES, apk_descriptor, config_fragments,
-                          input_layers)
+                          input_layers, reference_bytes)
 from update_feeds import plan_updates as plan_feed_updates
 
 ROOT = Path(__file__).resolve().parent.parent
@@ -162,11 +162,7 @@ def configured_packages(directory, device=DEFAULT_DEVICE):
 def repository_packages():
     lock = json.loads((ROOT / 'openwrt.lock.json').read_text())
     reference = lock['reference']
-    with tempfile.TemporaryFile() as profile:
-        if checksum(reference['url'], profile) != reference['sha256']:
-            raise RuntimeError('Official profiles.json checksum mismatch.')
-        profile.seek(0)
-        metadata = json.load(profile)
+    metadata = json.loads(reference_bytes(ROOT, reference))
     if metadata['version_number'] != lock['release'] or metadata['target'] != lock['target']:
         raise RuntimeError('Official package metadata does not match openwrt.lock.json.')
     release_url = reference['url'].split('/targets/', 1)[0]

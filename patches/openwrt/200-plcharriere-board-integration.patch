@@ -3,13 +3,14 @@ Subject: [PATCH] mediatek: integrate GL-MT3600BE network and board fixes
 Source: https://github.com/plcharriere/gl-mt3600be-openwrt/tree/92b668321f968b3bfe3b6a1de23317fe0f3f52ad
 Author: Paul-Louis Charriere and the authors credited in that tree.
 
-Adapt board defaults and userspace integration to OpenWrt 25.12.7.
+Adapt board defaults and userspace integration to OpenWrt SNAPSHOT.
 Keep the existing RTL8221B EEE workaround and local firmware settings.
 
 diff --git a/package/base-files/files/lib/functions/uci-defaults.sh b/package/base-files/files/lib/functions/uci-defaults.sh
+index 7fd53cf..2ea0d57 100644
 --- a/package/base-files/files/lib/functions/uci-defaults.sh
 +++ b/package/base-files/files/lib/functions/uci-defaults.sh
-@@ -568,6 +568,10 @@
+@@ -605,6 +605,10 @@ _ucidef_set_led_trigger() {
  	json_select ..
  }
  
@@ -21,9 +22,10 @@ diff --git a/package/base-files/files/lib/functions/uci-defaults.sh b/package/ba
  	local dev="$4"
  
 diff --git a/package/firmware/linux-firmware/mediatek.mk b/package/firmware/linux-firmware/mediatek.mk
+index ba8db1b..5a53892 100644
 --- a/package/firmware/linux-firmware/mediatek.mk
 +++ b/package/firmware/linux-firmware/mediatek.mk
-@@ -97,13 +97,23 @@
+@@ -97,19 +97,30 @@ define Package/mt7986-wo-firmware/install
  endef
  $(eval $(call BuildPackage,mt7986-wo-firmware))
  
@@ -36,7 +38,7 @@ diff --git a/package/firmware/linux-firmware/mediatek.mk b/package/firmware/linu
 +endef
 +$(eval $(call Download,mt7987-2p5g-phy-pmb))
 +
- Package/mt7987-2p5g-phy-firmware = $(call Package/firmware-default,MT7987 built-in 2.5G Ethernet PHY firmware,,LICENCE.mediatek)
+ Package/mt7987-2p5g-phy-firmware = $(call Package/firmware-default,MT7987 built-in 2.5G Ethernet PHY firmware,@TARGET_mediatek_filogic +kmod-phy-mediatek-2p5g,nonshared)
  define Package/mt7987-2p5g-phy-firmware/install
  	$(INSTALL_DIR) $(1)/lib/firmware/mediatek/mt7987
  	$(INSTALL_DATA) \
@@ -45,11 +47,20 @@ diff --git a/package/firmware/linux-firmware/mediatek.mk b/package/firmware/linu
  		$(1)/lib/firmware/mediatek/mt7987
 +	$(INSTALL_DATA) $(DL_DIR)/mt7987-i2p5ge-phy-pmb-20260225.bin \
 +		$(1)/lib/firmware/mediatek/mt7987/i2p5ge-phy-pmb.bin
+ ifneq ($(CONFIG_TARGET_mediatek_filogic),)
+ 	$(INSTALL_DIR) $(STAGING_DIR_IMAGE)
+ 	$(INSTALL_DATA) \
+ 		$(PKG_BUILD_DIR)/mediatek/mt7987/i2p5ge-phy-DSPBitTb.bin \
+-		$(PKG_BUILD_DIR)/mediatek/mt7987/i2p5ge-phy-pmb.bin \
+ 		$(STAGING_DIR_IMAGE)
++	$(INSTALL_DATA) $(DL_DIR)/mt7987-i2p5ge-phy-pmb-20260225.bin \
++		$(STAGING_DIR_IMAGE)/i2p5ge-phy-pmb.bin
+ endif
  endef
  $(eval $(call BuildPackage,mt7987-2p5g-phy-firmware))
- 
 diff --git a/package/kernel/mt7996-wed-enable/Makefile b/package/kernel/mt7996-wed-enable/Makefile
 new file mode 100644
+index 0000000..ac424e8
 --- /dev/null
 +++ b/package/kernel/mt7996-wed-enable/Makefile
 @@ -0,0 +1,30 @@
@@ -85,24 +96,26 @@ new file mode 100644
 +$(eval $(call BuildPackage,mt7996-wed-enable))
 diff --git a/package/kernel/mt7996-wed-enable/files/99-mt7996e-wed b/package/kernel/mt7996-wed-enable/files/99-mt7996e-wed
 new file mode 100644
+index 0000000..d2d67cf
 --- /dev/null
 +++ b/package/kernel/mt7996-wed-enable/files/99-mt7996e-wed
 @@ -0,0 +1 @@
 +mt7996e wed_enable=1
 diff --git a/package/network/config/netifd/files/usr/libexec/network/packet-steering.uc b/package/network/config/netifd/files/usr/libexec/network/packet-steering.uc
+index 853845e..d2fac2c 100755
 --- a/package/network/config/netifd/files/usr/libexec/network/packet-steering.uc
 +++ b/package/network/config/netifd/files/usr/libexec/network/packet-steering.uc
-@@ -57,6 +57,8 @@
+@@ -57,6 +57,8 @@ function set_task_cpu(pid, cpu) {
  
  function cpu_mask(cpu)
  {
 +	if (cpu == null)
 +		return "0";
- 	let mask;
- 	if (cpu < 0)
- 		mask = (1 << length(cpus)) - 1;
-@@ -231,7 +233,29 @@
- 	}
+ 	let mask = 0;
+ 	if (type(cpu) == "array")
+ 		for (let c in cpu)
+@@ -318,7 +320,29 @@ function dev_irq_cpus(path)
+ 	return map(filter(cpus, (cpu) => pinned[`${cpu.id}`]), (cpu) => cpu.id);
  }
  
 +// With RSS, mtk_soc_eth runs one NAPI thread per RX ring in addition to the
@@ -132,9 +145,10 @@ diff --git a/package/network/config/netifd/files/usr/libexec/network/packet-stee
  		length(dev.rx_tasks) > 1)
  		return assign_dev_queues_cpu(dev);
 diff --git a/package/network/config/wifi-scripts/files-ucode/lib/netifd/wireless/mac80211.sh b/package/network/config/wifi-scripts/files-ucode/lib/netifd/wireless/mac80211.sh
+index 6d1ad6b..0f518c6 100755
 --- a/package/network/config/wifi-scripts/files-ucode/lib/netifd/wireless/mac80211.sh
 +++ b/package/network/config/wifi-scripts/files-ucode/lib/netifd/wireless/mac80211.sh
-@@ -98,18 +98,26 @@
+@@ -101,18 +101,24 @@ function setup_phy(phy, config, data) {
  	else
  		config.txpower = 'auto';
  
@@ -143,33 +157,32 @@ diff --git a/package/network/config/wifi-scripts/files-ucode/lib/netifd/wireless
  	log(`Configuring '${phy}' distance: ${config.distance}`);
  	if (antenna_changed) {
  		log(`Setting antenna for '${phy}' txantenna: ${config.txantenna}, rxantenna: ${config.rxantenna}`);
--		system(`iw phy ${phy} set antenna ${config.txantenna} ${config.rxantenna}`);
-+		system(`iw phy ${phy} set antenna ${config.txantenna} ${config.rxantenna}${radio}`);
+-		system(`iw phy ${phy} set antenna ${config.txantenna} ${config.rxantenna} >/dev/null 2>&1`);
++		system(`iw phy ${phy} set antenna ${config.txantenna} ${config.rxantenna}${radio} >/dev/null 2>&1`);
  	}
--	system(`iw phy ${phy} set distance ${config.distance}`);
+-	system(`iw phy ${phy} set distance ${config.distance} >/dev/null 2>&1`);
 -	system(`iw phy ${phy} set txpower ${config.txpower}`);
-+	system(`iw phy ${phy} set distance ${config.distance}${radio}`);
++	system(`iw phy ${phy} set distance ${config.distance}${radio} >/dev/null 2>&1`);
 +	system(`iw phy ${phy} set txpower ${config.txpower}${radio}`);
  
  	if (config.frag)
  		system(`iw phy ${phy} set frag ${config.frag}`);
 -	if (config.rts)
 -		system(`iw phy ${phy} set rts ${config.rts}`);
-+	// RTS off without the option, so that removing it takes effect;
-+	// rts_threshold is set here, not by hostapd, which would set it for
-+	// all radios of a phy with radios; -1 and 2347 or more mean off
++	// Reset RTS when its option is removed, and scope it to this radio.
 +	let rts = config.rts || null;
 +	if (rts == null && config.rts_threshold != null &&
 +	    config.rts_threshold >= 0 && config.rts_threshold < 2347)
 +		rts = config.rts_threshold;
 +	system(`iw phy ${phy} set rts ${rts ?? 'off'}${radio}`);
- }
  
- function iw_htmode(config) {
+ 	txq.setup(phy, config);
+ }
 diff --git a/package/network/config/wifi-scripts/files-ucode/usr/share/ucode/wifi/hostapd.uc b/package/network/config/wifi-scripts/files-ucode/usr/share/ucode/wifi/hostapd.uc
+index 3c9e6cb..809a90a 100644
 --- a/package/network/config/wifi-scripts/files-ucode/usr/share/ucode/wifi/hostapd.uc
 +++ b/package/network/config/wifi-scripts/files-ucode/usr/share/ucode/wifi/hostapd.uc
-@@ -527,8 +527,8 @@
+@@ -539,8 +539,8 @@ function generate(config) {
  	/* TX Power */
  	append_vars(config, [ 'min_tx_power' ]);
  
@@ -181,27 +194,38 @@ diff --git a/package/network/config/wifi-scripts/files-ucode/usr/share/ucode/wif
  		let require_mode = { n: 'require_ht', ac: 'require_vht', ax: 'require_he' };
  
 diff --git a/package/network/services/hostapd/src/src/utils/ucode.c b/package/network/services/hostapd/src/src/utils/ucode.c
+index 1dfcc99..e834ef7 100644
 --- a/package/network/services/hostapd/src/src/utils/ucode.c
 +++ b/package/network/services/hostapd/src/src/utils/ucode.c
-@@ -170,8 +170,13 @@
- 	ucv_object_add(ret, "sec_channel", ucv_int64_new(sec_channel));
+@@ -174,17 +174,17 @@ uc_value_t *uc_wpa_freq_info(uc_vm_t *vm, size_t nargs)
  	ucv_object_add(ret, "frequency", ucv_int64_new(freq_val));
+ 	ucv_object_add(ret, "oper_chwidth", ucv_int64_new(chanwidth));
  
--	if (!sec_channel)
+-	if (!sec_channel && chanwidth != CONF_OPER_CHWIDTH_USE_HT)
+-		return ret;
+-
+-	if (freq_val < 3000 || !sec_channel) {
+-		ucv_object_add(ret, "center_seg0_idx",
+-			       ucv_int64_new(freq_val < 3000 ? 0 : channel));
 +	if (chanwidth == CONF_OPER_CHWIDTH_USE_HT) {
 +		center_idx = freq_val < 3000 ? 0 : channel + 2 * sec_channel;
 +		ucv_object_add(ret, "center_seg0_idx", ucv_int64_new(center_idx));
-+		ucv_object_add(ret, "center_freq1",
-+			       ucv_int64_new(freq_val + sec_channel * 10));
+ 		ucv_object_add(ret, "center_freq1",
+ 			       ucv_int64_new(freq_val + sec_channel * 10));
  		return ret;
-+	}
+ 	}
  
++	if (!sec_channel)
++		return ret;
++
  	if (freq_val >= 5900)
  		center_ofs = 0;
+ 	else if (freq_val >= 5745)
 diff --git a/target/linux/mediatek/dts/mt7987.dtsi b/target/linux/mediatek/dts/mt7987.dtsi
+index b0b883f..d245dea 100644
 --- a/target/linux/mediatek/dts/mt7987.dtsi
 +++ b/target/linux/mediatek/dts/mt7987.dtsi
-@@ -1078,7 +1078,13 @@
+@@ -1086,7 +1086,13 @@
  			interrupts = <GIC_SPI 196 IRQ_TYPE_LEVEL_HIGH>,
  				     <GIC_SPI 197 IRQ_TYPE_LEVEL_HIGH>,
  				     <GIC_SPI 198 IRQ_TYPE_LEVEL_HIGH>,
@@ -217,6 +241,7 @@ diff --git a/target/linux/mediatek/dts/mt7987.dtsi b/target/linux/mediatek/dts/m
  				 <&ethsys CLK_ETHDMA_GP2_EN>,
  				 <&ethsys CLK_ETHDMA_GP1_EN>,
 diff --git a/target/linux/mediatek/dts/mt7987a-glinet-gl-mt3600be.dts b/target/linux/mediatek/dts/mt7987a-glinet-gl-mt3600be.dts
+index aeb5051..3c2119a 100644
 --- a/target/linux/mediatek/dts/mt7987a-glinet-gl-mt3600be.dts
 +++ b/target/linux/mediatek/dts/mt7987a-glinet-gl-mt3600be.dts
 @@ -16,9 +16,9 @@
@@ -231,7 +256,7 @@ diff --git a/target/linux/mediatek/dts/mt7987a-glinet-gl-mt3600be.dts b/target/l
  		led-upgrade = &led_status_blue;
  	};
  
-@@ -133,7 +133,8 @@
+@@ -131,7 +131,8 @@
  &pcie0 {
  	pinctrl-names = "default";
  	pinctrl-0 = <&pcie0_pins>;
@@ -242,21 +267,23 @@ diff --git a/target/linux/mediatek/dts/mt7987a-glinet-gl-mt3600be.dts b/target/l
  
  	pcie@0,0 {
 diff --git a/target/linux/mediatek/filogic/base-files/etc/board.d/01_leds b/target/linux/mediatek/filogic/base-files/etc/board.d/01_leds
+index bcb3a7d..ab01f62 100644
 --- a/target/linux/mediatek/filogic/base-files/etc/board.d/01_leds
 +++ b/target/linux/mediatek/filogic/base-files/etc/board.d/01_leds
-@@ -104,6 +104,10 @@
+@@ -137,6 +137,10 @@ elecom,wrc-x6000gsd|\
+ elecom,wrc-x6000qs)
+ 	ucidef_set_led_netdev "wan" "wan" "mdio-bus:05:white:wan" "wan" "link tx rx"
  	;;
- elecom,wrc-x3000gs3)
- 	ucidef_set_led_netdev "wan" "wan" "green:wan" "wan"
-+	;;
 +glinet,gl-mt3600be)
 +	ucidef_set_led_trigger "online" "online" "white:status" "online"
 +	ucidef_set_led_trigger "offline" "offline" "blue:status" "offline"
- 	;;
++	;;
  glinet,gl-x3000|\
  glinet,gl-xe3000)
+ 	ucidef_set_led_default "power" "POWER" "green:power" "1"
 diff --git a/target/linux/mediatek/filogic/base-files/etc/hotplug.d/iface/90-led-online b/target/linux/mediatek/filogic/base-files/etc/hotplug.d/iface/90-led-online
 new file mode 100644
+index 0000000..80d06f8
 --- /dev/null
 +++ b/target/linux/mediatek/filogic/base-files/etc/hotplug.d/iface/90-led-online
 @@ -0,0 +1,25 @@
@@ -287,6 +314,7 @@ new file mode 100644
 +config_foreach update_led led
 diff --git a/target/linux/mediatek/filogic/base-files/etc/uci-defaults/10_gl-mt3600be-wifi-tx-burst b/target/linux/mediatek/filogic/base-files/etc/uci-defaults/10_gl-mt3600be-wifi-tx-burst
 new file mode 100644
+index 0000000..43e4b78
 --- /dev/null
 +++ b/target/linux/mediatek/filogic/base-files/etc/uci-defaults/10_gl-mt3600be-wifi-tx-burst
 @@ -0,0 +1,26 @@
@@ -318,6 +346,7 @@ new file mode 100644
 +exit 0
 diff --git a/target/linux/mediatek/filogic/base-files/etc/uci-defaults/11_gl-mt3600be-dns-dscp b/target/linux/mediatek/filogic/base-files/etc/uci-defaults/11_gl-mt3600be-dns-dscp
 new file mode 100644
+index 0000000..1928620
 --- /dev/null
 +++ b/target/linux/mediatek/filogic/base-files/etc/uci-defaults/11_gl-mt3600be-dns-dscp
 @@ -0,0 +1,29 @@
@@ -352,6 +381,7 @@ new file mode 100644
 +exit $?
 diff --git a/target/linux/mediatek/filogic/base-files/etc/uci-defaults/12_gl-mt3600be-flow-offload b/target/linux/mediatek/filogic/base-files/etc/uci-defaults/12_gl-mt3600be-flow-offload
 new file mode 100644
+index 0000000..feca10e
 --- /dev/null
 +++ b/target/linux/mediatek/filogic/base-files/etc/uci-defaults/12_gl-mt3600be-flow-offload
 @@ -0,0 +1,16 @@
@@ -373,6 +403,7 @@ new file mode 100644
 +exit $?
 diff --git a/target/linux/mediatek/filogic/base-files/usr/libexec/led-trigger/offline b/target/linux/mediatek/filogic/base-files/usr/libexec/led-trigger/offline
 new file mode 100644
+index 0000000..26a5ad1
 --- /dev/null
 +++ b/target/linux/mediatek/filogic/base-files/usr/libexec/led-trigger/offline
 @@ -0,0 +1,5 @@
@@ -383,6 +414,7 @@ new file mode 100644
 +. /usr/libexec/led-trigger/online
 diff --git a/target/linux/mediatek/filogic/base-files/usr/libexec/led-trigger/online b/target/linux/mediatek/filogic/base-files/usr/libexec/led-trigger/online
 new file mode 100644
+index 0000000..60bfce9
 --- /dev/null
 +++ b/target/linux/mediatek/filogic/base-files/usr/libexec/led-trigger/online
 @@ -0,0 +1,22 @@
@@ -409,18 +441,15 @@ new file mode 100644
 +	esac
 +fi
 diff --git a/target/linux/mediatek/image/filogic.mk b/target/linux/mediatek/image/filogic.mk
+index e3c4c8e..c120814 100644
 --- a/target/linux/mediatek/image/filogic.mk
 +++ b/target/linux/mediatek/image/filogic.mk
-@@ -1733,7 +1733,7 @@
+@@ -2108,12 +2108,12 @@ define Device/glinet_gl-mt3600be
    DEVICE_DTS := mt7987a-glinet-gl-mt3600be
    DEVICE_DTS_DIR := ../dts
    DEVICE_PACKAGES := mt7987-2p5g-phy-firmware kmod-mt7990-firmware \
 -	kmod-hwmon-pwmfan kmod-usb3
 +	kmod-hwmon-pwmfan kmod-usb3 mt7996-wed-enable libiwinfo
-   KERNEL = kernel-bin | lzma | \
- 	fit lzma $$(KDIR)/image-$$(firstword $$(DEVICE_DTS)).dtb
-   KERNEL_INITRAMFS = kernel-bin | lzma | \
-@@ -1741,8 +1741,8 @@
    KERNEL_IN_UBI := 1
    KERNEL_LOADADDR := 0x40000000
    UBINIZE_OPTS := -E 5

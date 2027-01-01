@@ -15,7 +15,7 @@ import urllib.request
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 from build_inputs import (DEFAULT_DEVICE, DEVICES, apk_inputs, config_fragments,
-                          device_files, input_layers)
+                          device_files, input_layers, reference_bytes)
 
 INPUT = Path(os.environ.get('ROUTERFW_INPUT_DIR', Path(__file__).resolve().parent.parent))
 WORK = Path(os.environ.get('ROUTERFW_WORK_DIR', '/work'))
@@ -86,7 +86,7 @@ def inventory(*roots):
 
 
 def source_inputs():
-    return inventory('openwrt.lock.json', 'patches', 'packages', 'apk', 'files', 'uci-defaults')
+    return inventory('openwrt.lock.json', 'references', 'patches', 'packages', 'apk', 'files', 'uci-defaults')
 
 
 def checkout(path, url, commit):
@@ -170,13 +170,9 @@ def repo_state(lock):
 
 def check_reference(lock):
     reference = WORK / 'profiles.json'
-    if not reference.exists() or sha(reference.read_bytes()) != lock['reference']['sha256']:
-        with urllib.request.urlopen(lock['reference']['url'], timeout=60) as response:
-            data = response.read()
-        if sha(data) != lock['reference']['sha256']:
-            fail('Official profiles.json checksum mismatch.')
-        reference.write_bytes(data)
-    metadata = json.loads(reference.read_bytes())
+    data = reference_bytes(INPUT, lock['reference'])
+    reference.write_bytes(data)
+    metadata = json.loads(data)
     expected = lock['kernel']
     if (metadata['version_number'] != lock['release'] or
             metadata['target'] != lock['target'] or
@@ -345,7 +341,7 @@ def export_artifacts(lock):
     (temporary / 'builder-packages.txt').write_text(dpkg + '\n')
     manifest = {
         'lock': lock, 'vermagic': actual, 'repositories': repo_state(lock),
-        'inputs': inventory('openwrt.lock.json', 'configs', 'patches', 'packages', 'apk', 'files', 'uci-defaults', 'docker', 'scripts', 'compose.yaml', 'build.sh', 'build.ps1', '.gitattributes'),
+        'inputs': inventory('openwrt.lock.json', 'references', 'configs', 'patches', 'packages', 'apk', 'files', 'uci-defaults', 'docker', 'scripts', 'compose.yaml', 'build.sh', 'build.ps1', '.gitattributes'),
         'config_sha256': sha((SOURCE / '.config').read_bytes()),
         'public_key_sha256': sha((KEYS / 'public-key.pem').read_bytes()),
         'builder_platform': 'linux/' + {'x86_64': 'amd64', 'aarch64': 'arm64'}.get(os.uname().machine, os.uname().machine),
