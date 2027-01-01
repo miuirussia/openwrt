@@ -1,0 +1,13 @@
+Subject: [PATCH] airoha: display XR1710G as Brightspeed XR1710G
+
+--- a/target/linux/airoha/dts/an7581-gemtek_xr1710g-ubi.dts
++++ b/target/linux/airoha/dts/an7581-gemtek_xr1710g-ubi.dts
+@@ -5,7 +5,7 @@
+ #include "an7581-gemtek-common.dtsi"
+ 
+ / {
+-	model = "Gemtek XR1710G (UBI)";
++	model = "Brightspeed XR1710G";
+ 	compatible = "gemtek,xr1710g-ubi", "airoha,an7581", "airoha,en7581";
+ 
+ 	aliases {
