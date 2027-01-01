@@ -51,6 +51,15 @@
         "strategy": "latest-tag",
         "pattern": "v*"
       }
+    },
+    {
+      "name": "airoha",
+      "url": "https://github.com/naoki66/luci-app-airoha.git",
+      "commit": "9263b4a64c5a76e51e9cafc88b5df432feec5ed4",
+      "update": {
+        "strategy": "branch",
+        "branch": "main"
+      }
     }
   ],
   "targets": {
