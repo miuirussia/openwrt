@@ -84,7 +84,8 @@ def inventory(*roots):
 
 
 def source_inputs():
-    return inventory('openwrt.lock.json', 'references', 'patches', 'packages', 'apk', 'files', 'uci-defaults')
+    return inventory('openwrt.lock.json', 'references', 'patches', 'packages', 'apk', 'files', 'uci-defaults',
+                     *(f'configs/devices/{device}/device.json' for device in DEVICES))
 
 
 def checkout(path, url, commit):
@@ -105,6 +106,28 @@ def apply_patches(section, destination, device=DEFAULT_DEVICE):
         # Fail on conflicts; never silently skip a patch.
         run('git', 'apply', '--check', patch, cwd=destination)
         run('git', 'apply', patch, cwd=destination)
+
+
+def apply_device_model(lock):
+    config = INPUT / 'configs/devices' / lock['device'] / 'device.json'
+    if not config.exists():
+        return
+    settings = json.loads(config.read_text())
+    if not isinstance(settings, dict):
+        fail(str(config) + ': expected an object with dts and model.')
+    dts, model = settings.get('dts'), settings.get('model')
+    if not isinstance(dts, str) or not re.fullmatch(r'[A-Za-z0-9_+.-]+\.dts', dts):
+        fail(str(config) + ': dts must be a .dts filename.')
+    if (not isinstance(model, str) or not model.strip() or
+            any(ord(char) < 32 or ord(char) == 127 for char in model)):
+        fail(str(config) + ': model must be a nonempty single-line name.')
+    source = SOURCE / 'target/linux' / lock['target'].split('/')[0] / 'dts' / dts
+    text, count = re.subn(r'^(\s*model\s*=\s*)"(?:[^"\\]|\\.)*"(\s*;)',
+                          lambda match: match[1] + json.dumps(model, ensure_ascii=False) + match[2],
+                          source.read_text(), flags=re.M)
+    if count != 1:
+        fail(str(source) + ': expected exactly one model property.')
+    source.write_text(text)
 
 
 def copy_inputs(name, destination, device=DEFAULT_DEVICE):
@@ -184,7 +207,7 @@ def prepare(lock):
     if STAMP.exists():
         stamp = json.loads(STAMP.read_text())
         if stamp['inputs'] != inputs:
-            fail('Sources/feeds/patches/local packages changed. Run ./build.sh reset-sources, then rebuild.')
+            fail('Source inputs changed. Run ./build.sh reset-sources, then rebuild.')
         if stamp.get('device', DEFAULT_DEVICE) != lock['device']:
             fail('Selected device changed. Run ./build.sh reset-sources, then rebuild.')
         if stamp['repositories'] != repo_state(lock):
@@ -195,6 +218,7 @@ def prepare(lock):
     check_reference(lock)
     checkout(SOURCE, lock['repository'], lock['commit'])
     apply_patches('openwrt', SOURCE, lock['device'])
+    apply_device_model(lock)
     # Verify the locked kernel version before allowing a forced ABI hash.
     series = '.'.join(lock['kernel']['version'].split('.')[:2])
     kernel_versions = (SOURCE / f'target/linux/generic/kernel-{series}').read_text()

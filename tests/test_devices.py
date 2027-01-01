@@ -57,6 +57,16 @@ class DeviceProfiles(unittest.TestCase):
                 with self.assertRaisesRegex(RuntimeError, 'Supported devices'):
                     builder.load_lock()
 
+    def test_device_model_configuration_is_isolated(self):
+        for device in builder.DEVICES:
+            with self.subTest(device=device):
+                config = ROOT / 'configs/devices' / device / 'device.json'
+                self.assertEqual(config.exists(), device == 'gemtek_xr1710g-ubi')
+                if config.exists():
+                    self.assertEqual(json.loads(config.read_text())['model'], 'Brightspeed XR1710G')
+                self.assertNotIn('230-xr1710g-model-name.patch',
+                                 [path.name for path in builder.patch_files('openwrt', device)])
+
     def test_switching_device_requires_reset_before_reusing_sources(self):
         with tempfile.TemporaryDirectory() as directory:
             stamp = Path(directory) / 'stamp.json'
@@ -264,6 +274,13 @@ uci() { echo 'Unexpected write to restored settings' >&2; exit 1; }
                     kernel.parent.mkdir(parents=True)
                     kernel.write_text(f'LINUX_VERSION-{series} = {lock["kernel"]["version"][len(series):]}\n')
                     (source / 'target/linux' / lock['target'].split('/')[0]).mkdir()
+                    dts = source / 'target/linux' / lock['target'].split('/')[0] / 'dts/test.dts'
+                    dts.parent.mkdir()
+                    dts.write_text('/ {\n\tmodel = "Original";\n};\n')
+
+                config = inputs / 'configs/devices' / device / 'device.json'
+                config.parent.mkdir(parents=True)
+                config.write_text(json.dumps({'dts': 'test.dts', 'model': device}))
 
                 with (patch.multiple(builder, INPUT=inputs, WORK=root, SOURCE=source,
                                      STAMP=source / 'stamp.json'),
@@ -282,7 +299,76 @@ uci() { echo 'Unexpected write to restored settings' >&2; exit 1; }
                     'patches-*/9999-routerfw-900-example.patch'))
                 self.assertEqual(len(patches), 1)
                 self.assertEqual(patches[0].read_text(), 'kernel patch')
+                dts = source / 'target/linux' / lock['target'].split('/')[0] / 'dts/test.dts'
+                self.assertEqual(dts.read_text(), '/ {\n\tmodel = "' + device + '";\n};\n')
 
+
+class DeviceModels(unittest.TestCase):
+    def setUp(self):
+        directory = tempfile.TemporaryDirectory()
+        self.addCleanup(directory.cleanup)
+        self.root = Path(directory.name)
+        self.lock = {'device': 'gemtek_xr1710g-ubi', 'target': 'airoha/an7581'}
+        self.config = self.root / 'configs/devices/gemtek_xr1710g-ubi/device.json'
+        self.config.parent.mkdir(parents=True)
+        self.source = self.root / 'openwrt'
+        self.dts = self.source / 'target/linux/airoha/dts/test.dts'
+        self.dts.parent.mkdir(parents=True)
+        self.original = '/ {\n\tmodel = "Original";\n\tcompatible = "gemtek,xr1710g-ubi";\n};\n'
+        self.dts.write_text(self.original)
+        mocked = patch.multiple(builder, INPUT=self.root, SOURCE=self.source,
+                                STAMP=self.root / 'stamp.json')
+        mocked.start()
+        self.addCleanup(mocked.stop)
+
+    def test_model_replacement_preserves_identity_and_escapes_names(self):
+        model = 'Brightspeed "XR1710G" / Кирилл\'s \\ Router'
+        self.config.write_text(json.dumps({'dts': 'test.dts', 'model': model}))
+        for _ in range(2):
+            builder.apply_device_model(self.lock)
+            self.assertEqual(self.dts.read_text(),
+                             self.original.replace('"Original"', json.dumps(model, ensure_ascii=False)))
+        self.assertFalse((self.source / 'files').exists())
+
+    def test_unconfigured_devices_keep_original_model(self):
+        builder.apply_device_model(self.lock)
+        self.assertEqual(self.dts.read_text(), self.original)
+
+    def test_invalid_config_does_not_change_sources(self):
+        for settings in ([], {}, {'dts': '../test.dts', 'model': 'Router'},
+                         {'dts': '/test.dts', 'model': 'Router'},
+                         {'dts': 'test.dts', 'model': 123},
+                         {'dts': 'test.dts', 'model': ''},
+                         {'dts': 'test.dts', 'model': '  '},
+                         {'dts': 'test.dts', 'model': 'Router\nOther'},
+                         {'dts': 'test.dts', 'model': 'Router\0'}):
+            with self.subTest(settings=settings):
+                self.config.write_text(json.dumps(settings))
+                with self.assertRaises(RuntimeError):
+                    builder.apply_device_model(self.lock)
+                self.assertEqual(self.dts.read_text(), self.original)
+
+    def test_missing_or_ambiguous_model_property_stops_preparation(self):
+        self.config.write_text(json.dumps({'dts': 'test.dts', 'model': 'Router'}))
+        for text in ('/ {\n};\n', self.original + self.original):
+            with self.subTest(text=text):
+                self.dts.write_text(text)
+                with self.assertRaisesRegex(RuntimeError, 'exactly one model property'):
+                    builder.apply_device_model(self.lock)
+                self.assertEqual(self.dts.read_text(), text)
+
+    def test_editing_or_removing_model_config_requires_source_reset(self):
+        for updated in ('{"dts": "test.dts", "model": "New name"}', None):
+            with self.subTest(updated=updated):
+                self.config.write_text('{"dts": "test.dts", "model": "Original"}')
+                builder.STAMP.write_text(json.dumps({'inputs': builder.source_inputs(),
+                                                     'device': self.lock['device']}))
+                if updated is None:
+                    self.config.unlink()
+                else:
+                    self.config.write_text(updated)
+                with self.assertRaisesRegex(RuntimeError, 'Source inputs changed.*reset-sources'):
+                    builder.prepare(self.lock)
 
 
 if __name__ == '__main__':
