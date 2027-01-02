@@ -11,6 +11,8 @@ import unittest
 import urllib.error
 from unittest.mock import patch
 
+from test_package_lock import NativeLockBuild
+
 ROOT = Path(__file__).resolve().parent.parent
 spec = importlib.util.spec_from_file_location('apk_builder', ROOT / 'scripts/builder.py')
 builder = importlib.util.module_from_spec(spec)
@@ -203,6 +205,7 @@ class APKInstallation(unittest.TestCase):
         directory = tempfile.TemporaryDirectory()
         self.addCleanup(directory.cleanup)
         self.root = Path(directory.name)
+        self.versions = {}
         for name in ('apk', 'repo', 'tmp', 'host/bin', 'hostpkg/bin', 'staging', 'staging-root'):
             (self.root / name).mkdir(parents=True)
         (self.root / 'host/bin/apk').symlink_to(self.apk)
@@ -214,10 +217,13 @@ class APKInstallation(unittest.TestCase):
                      '-noout', '-out', self.root / 'private-key.pem')
         public = self.command('openssl', 'ec', '-in', self.root / 'private-key.pem', '-pubout')
         (self.root / 'public-key.pem').write_text(public.stdout)
+        self.native = NativeLockBuild(builder.SOURCE, self.root / 'native', self.apk, self.fakeroot)
+        self.base_version = self.native.base_version()
         for name in ('base-files', 'libc', 'kernel'):
-            self.make_package(name, self.root / 'repo', signed=True,
+            version = self.base_version if name == 'base-files' else '1.0-r1'
+            self.make_package(name, self.root / 'repo', signed=True, version=version,
                               post_install='#!/bin/sh\nexit 0\n' if name == 'base-files' else None)
-            (self.root / 'staging' / (name + '.version')).write_text('1.0-r1\n')
+            (self.root / 'staging' / (name + '.version')).write_text(version + '\n')
         self.make_package('test-library', self.root / 'repo', signed=True)
         self.command(self.apk, 'mkndx', '--keys-dir', self.root,
                      '--sign', self.root / 'private-key.pem',
@@ -251,6 +257,7 @@ class APKInstallation(unittest.TestCase):
             'STAGING_DIR_HOST := $(TOPDIR)/host\n'
             'STAGING_DIR_HOSTPKG := $(TOPDIR)/hostpkg\n'
             'PACKAGE_DIR_ALL := $(TOPDIR)/repo\n'
+            'PACKAGE_INSTALL_FILES := $(TOPDIR)/selected-packages\n'
             'BUILD_KEY_APK_SEC := $(TOPDIR)/private-key.pem\n'
             'CONFIG_USE_APK := y\nCONFIG_SIGNED_PACKAGES := y\n'
             'ARCH_PACKAGES := aarch64_cortex-a53\n'
@@ -261,19 +268,20 @@ class APKInstallation(unittest.TestCase):
             + self.package_makefile[start:end] + '\n'
             'package/merge package/merge-index:\n\t@:\n')
         (self.root / 'Makefile').write_text(makefile)
+        (self.root / 'selected-packages').write_text('routerfw-package-lock\n')
 
     def command(self, *args, check=True):
         return subprocess.run(list(map(str, args)), cwd=self.root, text=True,
                               stdout=subprocess.PIPE, stderr=subprocess.PIPE, check=check)
 
     def make_package(self, name, destination, arch='aarch64_cortex-a53', depends=None,
-                     signed=False, post_install=None):
-        files = self.root / 'payload' / name
+                     signed=False, post_install=None, version='1.0-r1'):
+        files = self.root / 'payload' / (name + '-' + version)
         files.mkdir(parents=True)
         (files / name).write_text(name + '\n')
-        package = destination / (name + '-1.0-r1.apk')
+        package = destination / (name + '-' + version + '.apk')
         args = [self.apk, 'mkpkg', '--info', 'name:' + name,
-                '--info', 'version:1.0-r1', '--info', 'arch:' + arch,
+                '--info', 'version:' + version, '--info', 'arch:' + arch,
                 '--files', files, '--output', package]
         if depends:
             args += ['--info', 'depends:' + depends]
@@ -284,9 +292,21 @@ class APKInstallation(unittest.TestCase):
             script.write_text(post_install)
             args += ['--script', 'post-install:' + str(script)]
         self.command(*args)
+        self.versions[name] = version
         return package
 
+    def build_package_lock(self):
+        versions = {'base-files': self.base_version}
+        versions.update((name, version) for name, version in self.versions.items()
+                        if (self.root / 'apk' / (name + '-' + version + '.apk')).is_file())
+        self.native.build(versions, self.root / 'repo', self.root / 'private-key.pem')
+        self.command(self.apk, 'mkndx', '--keys-dir', self.root,
+                     '--sign', self.root / 'private-key.pem',
+                     '--output', self.root / 'repo/packages.adb',
+                     *sorted((self.root / 'repo').glob('*.apk')))
+
     def install(self, success=True):
+        self.build_package_lock()
         result = self.command('make', '-s', 'package/install', check=False)
         if success:
             self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
@@ -325,6 +345,74 @@ class APKInstallation(unittest.TestCase):
     def test_empty_directory_preserves_normal_installation(self):
         self.install()
         self.assertTrue((self.root / 'rootfs/base-files').is_file())
+
+    def test_package_lock_is_in_the_image_and_rootfs_cache(self):
+        for _ in range(2):
+            self.install()
+            for name in ('rootfs', 'rootfs.orig'):
+                rootfs = self.root / name
+                self.assertIn('routerfw-package-lock',
+                              (rootfs / 'etc/apk/world').read_text().splitlines())
+                result = self.command(self.apk, '--root', rootfs, '--no-network',
+                                      '--repositories-file', '/dev/null', 'query',
+                                      '--installed', '--fields', 'depends', '--format', 'json',
+                                      'routerfw-package-lock')
+                self.assertEqual(set(json.loads(result.stdout)[0]['depends']),
+                                 {'base-files=' + self.base_version, 'libc'})
+
+    def test_editable_list_can_remove_all_locks(self):
+        (self.root / 'native/package/local/routerfw-package-lock/packages.list').write_text('')
+        self.install()
+        result = self.command(self.apk, '--root', self.root / 'rootfs', '--no-network',
+                              '--repositories-file', '/dev/null', 'query', '--installed',
+                              '--fields', 'depends', '--format', 'json', 'routerfw-package-lock')
+        self.assertEqual(json.loads(result.stdout)[0]['depends'], ['libc'])
+
+    def assert_package_stays_locked(self, name, version, newer):
+        self.make_package('test-app' if name == 'base-files' else name,
+                          self.root / 'apk', depends='test-library', version=version)
+        self.install()
+        expected = {'base-files=' + self.base_version, name + '=' + version, 'libc'}
+        for directory in ('rootfs', 'rootfs.orig'):
+            result = self.command(self.apk, '--root', self.root / directory,
+                                  '--no-network', '--repositories-file', '/dev/null',
+                                  'query', '--installed', '--fields', 'depends', '--format', 'json',
+                                  'routerfw-package-lock')
+            self.assertEqual(set(json.loads(result.stdout)[0]['depends']), expected)
+        rootfs = self.root / 'rootfs'
+        args = [self.apk, '--root', rootfs, '--arch', 'aarch64_cortex-a53',
+                '--keys-dir', self.root, '--no-network', '--no-cache',
+                '--repositories-file', '/dev/null', '--repository',
+                'file://' + str(self.root / 'repo/packages.adb')]
+        # Remove the ordinary pin to exercise the independent dependency lock.
+        self.command(*args, 'add', '--no-scripts', name)
+        self.make_package(name, self.root / 'repo', signed=True, version=newer)
+        self.make_package('test-library', self.root / 'repo', signed=True, version='2.0-r1')
+        self.command(self.apk, 'mkndx', '--keys-dir', self.root,
+                     '--sign', self.root / 'private-key.pem',
+                     '--output', self.root / 'repo/packages.adb',
+                     *sorted((self.root / 'repo').glob('*.apk')))
+        for options in (('upgrade',), ('upgrade', name), ('upgrade', '--available'),
+                        ('add', '--upgrade', name)):
+            with self.subTest(options=options):
+                self.command(*args, *options, '--no-scripts')
+                result = self.command(*args, 'query', '--installed', '--fields',
+                                      'version', name)
+                self.assertIn(version, result.stdout)
+        result = self.command(*args, 'query', '--installed', '--fields',
+                              'version', 'test-library')
+        self.assertIn('2.0-r1', result.stdout)
+        result = self.command(*args, 'add', '--no-scripts', name + '=' + newer, check=False)
+        self.assertNotEqual(result.returncode, 0, result.stdout + result.stderr)
+
+    def test_base_files_stays_locked_when_other_packages_are_upgraded(self):
+        self.assert_package_stays_locked('base-files', self.base_version, '99999999-r1')
+
+    def test_5gmodem_stays_locked_when_other_packages_are_upgraded(self):
+        self.assert_package_stays_locked('luci-app-5gmodem', '4.3.4-r1', '4.4.0-r1')
+
+    def test_5gmodem_lite_stays_locked_when_other_packages_are_upgraded(self):
+        self.assert_package_stays_locked('luci-app-5gmodem-lite', '4.3.4-r1', '4.4.0-r1')
 
     def test_rootfs_runs_shell_and_ucode_postinstall_with_offline_root(self):
         if not self.ucode.is_file():
