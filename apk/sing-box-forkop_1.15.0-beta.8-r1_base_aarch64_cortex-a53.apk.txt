@@ -1,0 +1,3 @@
+https://github.com/miuirussia/sing-box-forkop/releases/download/v1.15.0-beta.8-r1/sing-box-forkop_1.15.0-beta.8-r1_base_aarch64_cortex-a53.apk
+01a5212187e3dfc350093b2d0c78f8e60fcb9763f4cb98c619f738a3bd4ed8a8
+prerelease=true

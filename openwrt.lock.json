@@ -45,8 +45,8 @@
     {
       "name": "modem5g",
       "url": "https://github.com/fildunsky/luci-app-5gmodem.git",
-      "commit": "453d1b94608c53d4ec9aec85825c1c9fd5b01f24",
-      "tag": "v4.3.2",
+      "commit": "a32c4616f1575662e1713f70019f7b56e78e5a35",
+      "tag": "v4.3.4",
       "update": {
         "strategy": "latest-tag",
         "pattern": "v*"
