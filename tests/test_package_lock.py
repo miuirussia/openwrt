@@ -1,5 +1,6 @@
 """Package-list selection and native OpenWrt dependency generation."""
 import importlib.util
+import os
 from pathlib import Path
 import shutil
 import subprocess
@@ -54,14 +55,16 @@ class NativeLockBuild:
         for name in ('apk', 'mkhash', 'fakeroot'):
             tool = {'apk': apk, 'fakeroot': fakeroot}.get(name, source / 'staging_dir/host/bin' / name)
             (root / 'staging_dir/host/bin' / name).symlink_to(tool)
-        self.options = ['TOPDIR=' + str(root), 'SOURCE_DATE_EPOCH=1798749484',
-                        'REVISION=r39969-26971fcf87', 'STRIP=strip', 'FAKEROOT=' + str(fakeroot)]
+        # Version resolution invokes nested make through $(shell ...).
+        self.environment = {**os.environ, 'SOURCE_DATE_EPOCH': '1798749484',
+                            'REVISION': 'r39969-26971fcf87'}
+        self.options = ['TOPDIR=' + str(root), 'STRIP=strip', 'FAKEROOT=' + str(fakeroot)]
         self.configure({'base-files': 'unused'})
 
     def make(self, directory, *args):
         result = subprocess.run(['make', '-s', '--no-print-directory', '-C',
                                  str(self.root / directory), *self.options, *args],
-                                capture_output=True, text=True)
+                                capture_output=True, text=True, env=self.environment)
         if result.returncode:
             raise AssertionError(result.stdout + result.stderr)
         return result.stdout
